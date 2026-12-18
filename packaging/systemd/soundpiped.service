@@ -1,0 +1,14 @@
+[Unit]
+Description=SoundPipe Headless PipeWire Audio Tunnel Daemon
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/soundpiped
+Restart=on-failure
+RestartSec=3
+Slice=session.slice
+
+[Install]
+WantedBy=default.target

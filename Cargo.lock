@@ -1083,6 +1083,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "soundpipe-ctl"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "soundpipe-daemon",
+ "soundpipe-proto",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "soundpipe-daemon"
 version = "0.1.0"
 dependencies = [

@@ -4,6 +4,7 @@ members = [
     "crates/soundpipe-proto",
     "crates/soundpipe-dsp",
     "crates/soundpipe-daemon",
+    "crates/soundpipe-ctl",
 ]
 
 [workspace.package]
@@ -16,6 +17,7 @@ repository = "https://github.com/hizam/soundpipe"
 [workspace.dependencies]
 soundpipe-proto = { path = "crates/soundpipe-proto" }
 soundpipe-dsp = { path = "crates/soundpipe-dsp" }
+soundpipe-daemon = { path = "crates/soundpipe-daemon" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"

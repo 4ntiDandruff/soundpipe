@@ -1,0 +1,107 @@
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+use soundpipe_daemon::ipc_server::IpcServerHandle;
+use soundpipe_daemon::runtime::DaemonRuntime;
+use soundpipe_daemon::state::DaemonState;
+use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+use tempfile::tempdir;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+use tokio::sync::watch;
+
+#[tokio::test]
+async fn test_ipc_socket_permissions_0600_and_get_state() {
+    let dir = tempdir().unwrap();
+    let sock_path = dir.path().join("soundpipe.sock");
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    let runtime = DaemonRuntime::new(state);
+    let (shutdown_tx, _) = watch::channel(false);
+
+    let srv = IpcServerHandle::bind(sock_path.clone(), runtime, shutdown_tx)
+        .await
+        .unwrap();
+
+    let mode = std::fs::metadata(&sock_path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "IPC socket must be 0600");
+
+    // Valid GetState returns IpcResponse::State
+    let stream = UnixStream::connect(&sock_path).await.unwrap();
+    let (rd, mut wr) = stream.into_split();
+    let mut reader = BufReader::new(rd);
+
+    let req_line = format!("{}\n", serde_json::to_string(&IpcRequest::GetState).unwrap());
+    wr.write_all(req_line.as_bytes()).await.unwrap();
+    let mut line = String::new();
+    reader.read_line(&mut line).await.unwrap();
+    let resp: IpcResponse = serde_json::from_str(&line).unwrap();
+    assert!(matches!(resp, IpcResponse::State(_)));
+
+    // Invalid JSON returns structured IpcResponse::Error without crashing server
+    wr.write_all(b"{not-valid-json\n").await.unwrap();
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let err_resp: IpcResponse = serde_json::from_str(&line).unwrap();
+    assert!(matches!(err_resp, IpcResponse::Error { .. }));
+
+    // Server still responds to subsequent valid GetState
+    wr.write_all(req_line.as_bytes()).await.unwrap();
+    line.clear();
+    reader.read_line(&mut line).await.unwrap();
+    let resp2: IpcResponse = serde_json::from_str(&line).unwrap();
+    assert!(matches!(resp2, IpcResponse::State(_)));
+
+    srv.shutdown();
+}
+
+#[tokio::test]
+async fn test_telemetry_stops_when_no_subscribers() {
+    let dir = tempdir().unwrap();
+    let sock_path = dir.path().join("soundpipe-tel.sock");
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    let runtime = DaemonRuntime::new(state);
+    let (shutdown_tx, _) = watch::channel(false);
+
+    let srv = IpcServerHandle::bind(sock_path.clone(), runtime, shutdown_tx)
+        .await
+        .unwrap();
+
+    // Initially zero subscribers and zero ticks emitted
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(srv.subscriber_count(), 0);
+    assert_eq!(srv.telemetry_ticks_emitted(), 0);
+
+    // Subscribe and confirm telemetry ticks arrive
+    {
+        let stream = UnixStream::connect(&sock_path).await.unwrap();
+        let (rd, mut wr) = stream.into_split();
+        let mut reader = BufReader::new(rd);
+        let req = format!(
+            "{}\n",
+            serde_json::to_string(&IpcRequest::SubscribeTelemetry).unwrap()
+        );
+        wr.write_all(req.as_bytes()).await.unwrap();
+
+        let mut line = String::new();
+        tokio::time::timeout(Duration::from_secs(2), reader.read_line(&mut line))
+            .await
+            .unwrap()
+            .unwrap();
+        let resp: IpcResponse = serde_json::from_str(&line).unwrap();
+        assert!(matches!(resp, IpcResponse::Telemetry(_)));
+        assert_eq!(srv.subscriber_count(), 1);
+    }
+
+    // After subscriber drops, count returns to 0 and ticks freeze
+    tokio::time::sleep(Duration::from_millis(180)).await;
+    assert_eq!(srv.subscriber_count(), 0);
+    let frozen = srv.telemetry_ticks_emitted();
+    tokio::time::sleep(Duration::from_millis(180)).await;
+    assert_eq!(
+        srv.telemetry_ticks_emitted(),
+        frozen,
+        "telemetry kept ticking with zero subscribers"
+    );
+
+    srv.shutdown();
+}

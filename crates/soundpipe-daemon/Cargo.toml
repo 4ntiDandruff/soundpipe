@@ -6,6 +6,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[[bin]]
+name = "soundpiped"
+path = "src/main.rs"
+
 [dependencies]
 soundpipe-proto.workspace = true
 soundpipe-dsp.workspace = true
