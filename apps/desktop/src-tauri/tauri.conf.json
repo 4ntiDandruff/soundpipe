@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "identifier": "id.megapass.soundpipe",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../ui",
+    "beforeBuildCommand": "cargo build --release -p soundpipe-daemon -p soundpipe-ctl && python3 ui/scripts/check_ui.py"
   },
   "app": {
     "withGlobalTauri": true,
@@ -37,6 +38,21 @@
       "../../../packaging/icons/128x128.png",
       "../../../packaging/icons/256x256.png",
       "../../../packaging/icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/bin/soundpiped": "../../../target/release/soundpiped",
+          "/usr/bin/soundpipe-ctl": "../../../target/release/soundpipe-ctl",
+          "/usr/lib/systemd/user/soundpiped.service": "../../../packaging/systemd/soundpiped.service"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/bin/soundpiped": "../../../target/release/soundpiped",
+          "/usr/bin/soundpipe-ctl": "../../../target/release/soundpipe-ctl"
+        }
+      }
+    }
   }
 }

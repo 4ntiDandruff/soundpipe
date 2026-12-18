@@ -1,0 +1,34 @@
+MIT License
+
+Copyright (c) 2026 Hizam Nahari / Megapass Intra Solusindo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-Party Attributions & Nominative Fair Use:
+- PipeWire & libspa (MIT License, PipeWire Contributors)
+- libopus (BSD-3-Clause License, Xiph.Org Foundation)
+- Tauri v2 (Apache-2.0 / MIT License, Tauri Programme within The Commons Conservancy)
+- Alpine.js v3 (MIT License, Caleb Porzio)
+- Tailwind CSS v4 (MIT License, Tailwind Labs Inc.)
+- Heroicons v2 Solid SVG path geometry (MIT License, Tailwind Labs Inc.)
+- RustCrypto ChaCha20-Poly1305 / HKDF / HMAC / SHA-2 & SPAKE2 (Apache-2.0 / MIT)
+- Linux, PipeWire, Tailscale, Bluetooth, and EasyEffects names are used strictly
+  under nominative fair use with no affiliation or endorsement implied.
