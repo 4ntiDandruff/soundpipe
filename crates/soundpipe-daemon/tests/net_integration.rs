@@ -372,3 +372,27 @@ async fn test_revoke_peer_drops_active_session_immediately() {
     ctrl_srv.shutdown();
     media_rx.shutdown();
 }
+
+#[tokio::test]
+async fn test_udp_sender_refuses_seq_wraparound_nonce_reuse() {
+    let session = soundpipe_daemon::net_media::ActiveSessionInfo {
+        sender_id: 1,
+        session_epoch: 1,
+        session_key: [0x55u8; 32],
+        udp_port: 47101,
+        server_ip: "127.0.0.1".parse().unwrap(),
+    };
+    let mut udp = UdpMediaSender::new(
+        "127.0.0.1:47101".parse().unwrap(),
+        session,
+        TransportMode::LanPcm,
+        0,
+    )
+    .await
+    .unwrap();
+    udp.set_seq_for_test(u32::MAX);
+    // Sending seq == u32::MAX succeeds, next frame MUST fail instead of wrapping to nonce 0
+    udp.send_pcm_frame(&gen_sine(1000.0, 0.2, 0)).await.unwrap();
+    let err = udp.send_pcm_frame(&gen_sine(1000.0, 0.2, 1)).await.unwrap_err();
+    assert!(matches!(err, DaemonError::Auth(_)), "expected rekey Auth error, got {err:?}");
+}

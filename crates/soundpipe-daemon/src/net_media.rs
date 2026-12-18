@@ -101,17 +101,30 @@ impl UdpMediaReceiver {
                     }
 
                     let frame_samples = sess.frame_samples;
-                    let mut fec_recovery: Option<(u32, Vec<f32>)> = None;
+                    let mut recovered_frames: Vec<(u32, Vec<f32>)> = Vec::new();
                     if sess.mode == TransportMode::WanOpus && !hdr.flags.is_silence() {
                         if let Some(prev) = sess.last_seq {
-                            if hdr.seq == prev.wrapping_add(2)
+                            let gap = hdr.seq.wrapping_sub(prev);
+                            if gap == 3 {
+                                if sess.decoder.decode_plc(frame_samples, &mut fec_f32).is_ok() {
+                                    recovered_frames.push((prev.wrapping_add(1), fec_f32.clone()));
+                                }
+                                if hdr.flags.fec_enabled()
+                                    && sess
+                                        .decoder
+                                        .decode_fec(&plaintext, frame_samples, &mut fec_f32)
+                                        .is_ok()
+                                {
+                                    recovered_frames.push((prev.wrapping_add(2), fec_f32.clone()));
+                                }
+                            } else if gap == 2
                                 && hdr.flags.fec_enabled()
                                 && sess
                                     .decoder
                                     .decode_fec(&plaintext, frame_samples, &mut fec_f32)
                                     .is_ok()
                             {
-                                fec_recovery = Some((prev.wrapping_add(1), fec_f32.clone()));
+                                recovered_frames.push((prev.wrapping_add(1), fec_f32.clone()));
                             }
                         }
                     }
@@ -123,12 +136,12 @@ impl UdpMediaReceiver {
                         continue;
                     }
                     sess.last_seq = Some(hdr.seq);
-                    (hdr.sender_id, hdr.seq, fec_recovery, pcm_f32.clone())
+                    (hdr.sender_id, hdr.seq, recovered_frames, pcm_f32.clone())
                 };
 
-                let (sender_id, seq, fec_recovery, samples) = decoded;
+                let (sender_id, seq, recovered_frames, samples) = decoded;
                 let mut mix = mixer.lock().expect("mixer lock poisoned");
-                if let Some((lost_seq, recovered)) = fec_recovery {
+                for (lost_seq, recovered) in recovered_frames {
                     mix.push_audio(sender_id, lost_seq, &recovered);
                 }
                 mix.push_audio(sender_id, seq, &samples);
@@ -166,6 +179,7 @@ pub struct UdpMediaSender {
     cipher: SessionCipher,
     encoder: AudioEncoder,
     seq: u32,
+    seq_exhausted: bool,
     timestamp_samples: u64,
     encoded_buf: Vec<u8>,
     packet_buf: Vec<u8>,
@@ -195,13 +209,22 @@ impl UdpMediaSender {
             cipher,
             encoder,
             seq: 0,
+            seq_exhausted: false,
             timestamp_samples: 0,
             encoded_buf: Vec::with_capacity(1200),
             packet_buf: Vec::with_capacity(1280),
         })
     }
 
+    pub fn set_seq_for_test(&mut self, seq: u32) {
+        self.seq = seq;
+        self.seq_exhausted = false;
+    }
+
     pub async fn send_pcm_frame(&mut self, pcm_f32: &[f32]) -> Result<(), DaemonError> {
+        if self.seq_exhausted {
+            return Err(DaemonError::Auth("session sequence counter exhausted; rekey required".into()));
+        }
         let frames = pcm_f32.len() / 2;
         if frames == 0 {
             return Ok(());
@@ -226,12 +249,19 @@ impl UdpMediaSender {
             .send_to(&self.packet_buf, self.target_addr)
             .await?;
 
-        self.seq = self.seq.wrapping_add(1);
+        if let Some(next_seq) = self.seq.checked_add(1) {
+            self.seq = next_seq;
+        } else {
+            self.seq_exhausted = true;
+        }
         self.timestamp_samples = self.timestamp_samples.wrapping_add(frames as u64);
         Ok(())
     }
 
     pub async fn send_silence_keepalive(&mut self) -> Result<(), DaemonError> {
+        if self.seq_exhausted {
+            return Err(DaemonError::Auth("session sequence counter exhausted; rekey required".into()));
+        }
         let flags = match self.mode {
             TransportMode::LanPcm => MediaFlags(MediaFlags::SILENCE_DTX),
             TransportMode::WanOpus => {
@@ -251,7 +281,11 @@ impl UdpMediaSender {
             .send_to(&self.packet_buf, self.target_addr)
             .await?;
 
-        self.seq = self.seq.wrapping_add(1);
+        if let Some(next_seq) = self.seq.checked_add(1) {
+            self.seq = next_seq;
+        } else {
+            self.seq_exhausted = true;
+        }
         self.timestamp_samples = self
             .timestamp_samples
             .wrapping_add(LAN_PCM_FRAME_SAMPLES as u64);

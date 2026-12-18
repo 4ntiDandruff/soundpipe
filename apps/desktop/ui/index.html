@@ -259,7 +259,7 @@
                       x-text="t('refresh_sinks')"></button>
             </div>
             <select class="w-full min-h-11 px-3 rounded-[12px] bg-elevate text-fg text-[14px]"
-                    x-model="config.output_sink" @change="saveConfig()">
+                    x-model="config.output_sink" @change="onOutputSinkChange()">
               <option value="" x-text="t('default_system_sink')"></option>
               <template x-for="sink in sinks" :key="sink.name">
                 <option :value="sink.name" x-text="sink.description + (sink.bt_codec ? (' [' + sink.bt_codec.toUpperCase() + ']') : '')"></option>

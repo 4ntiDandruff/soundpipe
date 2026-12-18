@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::JoinHandle;
@@ -191,17 +191,20 @@ async fn handle_ipc_client(
 
     loop {
         line.clear();
-        let n = tokio::select! {
-            biased;
-            _ = cancel_rx.changed() => {
-                if *cancel_rx.borrow() {
-                    break;
+        let n = {
+            let mut limited = (&mut reader).take((MAX_IPC_LINE_BYTES as u64) + 1);
+            tokio::select! {
+                biased;
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        break;
+                    }
+                    continue;
                 }
-                continue;
-            }
-            res = reader.read_line(&mut line) => match res {
-                Ok(n) => n,
-                Err(_) => break,
+                res = limited.read_line(&mut line) => match res {
+                    Ok(n) => n,
+                    Err(_) => break,
+                }
             }
         };
         if n == 0 {

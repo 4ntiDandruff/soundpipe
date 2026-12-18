@@ -71,6 +71,38 @@ async fn main() {
     let runtime = DaemonRuntime::new(state);
     runtime.start_discovery().await;
 
+    // Zero-touch boot resume: restore active receiver or auto-connect sender peer after reboot/restart
+    let (boot_role, boot_rx, boot_sink, auto_peer) = {
+        let guard = runtime.state.inner.read().await;
+        (
+            guard.config.role,
+            guard.config.receiver_autostart,
+            guard.config.output_sink.clone(),
+            guard
+                .peers
+                .iter()
+                .find(|p| p.auto_connect)
+                .map(|p| p.peer_id.clone()),
+        )
+    };
+    if boot_role == soundpipe_proto::ipc::DaemonRole::Receiver && boot_rx {
+        let _ = runtime
+            .handle_request(soundpipe_proto::ipc::IpcRequest::StartReceiver {
+                target_sink: boot_sink,
+            })
+            .await;
+    } else if boot_role == soundpipe_proto::ipc::DaemonRole::Sender {
+        if let Some(peer_id) = auto_peer {
+            let _ = runtime
+                .handle_request(soundpipe_proto::ipc::IpcRequest::Connect {
+                    peer_id,
+                    mode: None,
+                    jitter_ms: None,
+                })
+                .await;
+        }
+    }
+
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let ipc = match IpcServerHandle::bind(args.socket_path.clone(), runtime.clone(), shutdown_tx)
         .await

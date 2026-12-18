@@ -1,1 +1,0 @@
-{"default":{"identifier":"default","description":"Minimal permissions for SoundPipe desktop window","local":true,"windows":["main"],"permissions":["core:default","core:event:default","core:window:default"]}}

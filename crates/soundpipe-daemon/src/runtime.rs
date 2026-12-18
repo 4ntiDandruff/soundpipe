@@ -136,6 +136,11 @@ impl DaemonRuntime {
             IpcRequest::StartReceiver { target_sink } => self.start_receiver(target_sink).await,
             IpcRequest::StopReceiver => {
                 self.stop_receiver_inner().await;
+                {
+                    let mut guard = self.state.inner.write().await;
+                    guard.config.receiver_autostart = false;
+                }
+                let _ = self.state.save_config().await;
                 IpcResponse::Ok {
                     message: "receiver stopped".into(),
                 }
@@ -273,6 +278,7 @@ impl DaemonRuntime {
                 };
             }
             guard.config.role = DaemonRole::Receiver;
+            guard.config.receiver_autostart = true;
             (guard.config.clone(), guard.config.output_sink.clone())
         };
         let _ = self.state.save_config().await;

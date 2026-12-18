@@ -13,6 +13,7 @@ function soundpipeApp() {
       media_port: 47101,
       output_sink: null,
       lock_output_unity: true,
+      receiver_autostart: false,
       auto_set_default_sink: true,
       default_mode: "lan_pcm",
       lan_buffer_ms: 15,
@@ -161,6 +162,19 @@ function soundpipeApp() {
       const resp = await this.invokeIpc({ cmd: "update_config", config: this.config });
       if (resp && resp.type === "state") {
         this.applyState(resp);
+      }
+    },
+
+    async onOutputSinkChange() {
+      await this.saveConfig();
+      if (this.receiverRunning) {
+        const resp = await this.invokeIpc({
+          cmd: "start_receiver",
+          target_sink: this.config.output_sink || null
+        });
+        if (resp && resp.type === "state") {
+          this.applyState(resp);
+        }
       }
     },
 
