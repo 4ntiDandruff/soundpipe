@@ -113,6 +113,16 @@ function soundpipeApp() {
       return this.peers.length > 0 ? this.peers[0] : null;
     },
 
+    unpairedDiscovered() {
+      const pairedAddrs = new Set(this.peers.map((p) => (p.last_addr || "").trim()));
+      const pairedNames = new Set(this.peers.map((p) => (p.name || "").trim().toLowerCase()));
+      return this.discovered.filter((srv) => {
+        const addr = (srv.addr || "").trim();
+        const name = (srv.name || "").trim().toLowerCase();
+        return !pairedAddrs.has(addr) && !pairedNames.has(name);
+      });
+    },
+
     selectedPeerLabel() {
       const p = this.activeOrSelectedPeer();
       return p ? p.name : this.t("select_receiver");
