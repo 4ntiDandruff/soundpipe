@@ -1,0 +1,185 @@
+use std::net::{IpAddr, Ipv4Addr};
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
+
+use soundpipe_proto::config::{load_peers, save_peers_atomic, PeerRecord};
+use soundpipe_proto::control::{read_frame, write_frame, ControlMsg, MAX_CONTROL_FRAME};
+use soundpipe_proto::crypto::{derive_session_key, ReplayWindow, SessionCipher};
+use soundpipe_proto::ipc::TransportMode;
+use soundpipe_proto::packet::{
+    decode_header, encode_header, MediaFlags, MediaHeader, HEADER_LEN, LAN_PCM_PAYLOAD_BYTES,
+    PROTOCOL_VERSION, TAG_LEN,
+};
+use soundpipe_proto::pairing::{
+    compute_key_confirmation, verify_key_confirmation, PinRateLimiter, Spake2Session,
+};
+use soundpipe_proto::ProtoError;
+use tempfile::tempdir;
+
+#[test]
+fn test_lan_pcm_packet_fits_tailscale_mtu() {
+    let key = [0x42u8; 32];
+    let cipher = SessionCipher::new(key);
+    let hdr = MediaHeader {
+        version: PROTOCOL_VERSION,
+        flags: MediaFlags(0),
+        sender_id: 7,
+        session_epoch: 1,
+        seq: 100,
+        timestamp_samples: 48_000,
+    };
+    let payload = vec![0x11u8; LAN_PCM_PAYLOAD_BYTES];
+    let mut sealed = Vec::new();
+    cipher.seal_media(&hdr, &payload, &mut sealed).unwrap();
+
+    assert_eq!(sealed.len(), HEADER_LEN + LAN_PCM_PAYLOAD_BYTES + TAG_LEN);
+    assert!(sealed.len() <= 1000);
+    // 28 B IPv4+UDP header + sealed UDP payload must stay strictly inside 1280 B Tailscale MTU
+    assert!(sealed.len() + 28 <= 1280);
+}
+
+#[test]
+fn test_aead_roundtrip_and_tamper_rejection() {
+    let key = derive_session_key(&[0x11; 32], &[0x22; 32], &[0x33; 32]);
+    let cipher = SessionCipher::new(key);
+    let hdr = MediaHeader {
+        version: PROTOCOL_VERSION,
+        flags: MediaFlags(MediaFlags::CODEC_OPUS | MediaFlags::FEC_ENABLED),
+        sender_id: 42,
+        session_epoch: 9,
+        seq: 555,
+        timestamp_samples: 960_000,
+    };
+    let raw_hdr = encode_header(&hdr);
+    assert_eq!(decode_header(&raw_hdr).unwrap(), hdr);
+
+    let plaintext = b"opus-frame-payload-test";
+    let mut pkt = Vec::new();
+    cipher.seal_media(&hdr, plaintext, &mut pkt).unwrap();
+
+    let mut decrypted = Vec::new();
+    let decoded_hdr = cipher.open_media(&pkt, &mut decrypted).unwrap();
+    assert_eq!(decoded_hdr, hdr);
+    assert_eq!(decrypted.as_slice(), plaintext);
+
+    // Flip 1 bit in header (AAD)
+    let mut bad_hdr = pkt.clone();
+    bad_hdr[7] ^= 0x01;
+    let err = cipher.open_media(&bad_hdr, &mut decrypted).unwrap_err();
+    assert!(matches!(err, ProtoError::AuthFailed));
+
+    // Flip 1 bit in ciphertext
+    let mut bad_ct = pkt.clone();
+    bad_ct[HEADER_LEN + 2] ^= 0x80;
+    let err = cipher.open_media(&bad_ct, &mut decrypted).unwrap_err();
+    assert!(matches!(err, ProtoError::AuthFailed));
+}
+
+#[test]
+fn test_replay_window_64_packet_boundary() {
+    let mut win = ReplayWindow::new();
+    assert!(win.check_and_accept(100));
+    // Duplicate rejected
+    assert!(!win.check_and_accept(100));
+    // Out-of-order within 64 accepted once, duplicate rejected
+    assert!(win.check_and_accept(100 - 63));
+    assert!(!win.check_and_accept(100 - 63));
+    // Stale packet >= 64 behind max rejected
+    assert!(!win.check_and_accept(100 - 64));
+    // Advancing max shifts window
+    assert!(win.check_and_accept(200));
+    assert!(!win.check_and_accept(136));
+    assert!(win.check_and_accept(137));
+}
+
+#[test]
+fn test_spake2_pairing_valid_and_wrong_pin() {
+    let (srv, srv_msg) = Spake2Session::start_server("482913");
+    let (cli, cli_msg) = Spake2Session::start_client("482913");
+
+    let srv_key = srv.finish(&cli_msg).unwrap();
+    let cli_key = cli.finish(&srv_msg).unwrap();
+    assert_eq!(srv_key, cli_key);
+
+    let transcript = [cli_msg.as_slice(), srv_msg.as_slice()].concat();
+    let srv_tag = compute_key_confirmation(&srv_key, b"server", &transcript);
+    assert!(verify_key_confirmation(&cli_key, b"server", &transcript, &srv_tag));
+
+    // 1-digit mismatch must fail key confirmation
+    let (srv2, srv_msg2) = Spake2Session::start_server("482913");
+    let (cli2, cli_msg2) = Spake2Session::start_client("482914");
+    let srv_key2 = srv2.finish(&cli_msg2).unwrap();
+    let cli_key2 = cli2.finish(&srv_msg2).unwrap();
+    assert_ne!(srv_key2, cli_key2);
+    let transcript2 = [cli_msg2.as_slice(), srv_msg2.as_slice()].concat();
+    let srv_tag2 = compute_key_confirmation(&srv_key2, b"server", &transcript2);
+    assert!(!verify_key_confirmation(
+        &cli_key2,
+        b"server",
+        &transcript2,
+        &srv_tag2
+    ));
+}
+
+#[test]
+fn test_pin_rate_limiter_locks_after_5_failures() {
+    let mut rl = PinRateLimiter::new();
+    let ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50));
+    let t0 = Instant::now();
+
+    for i in 0..4 {
+        assert!(rl
+            .check_and_record(ip, t0 + Duration::from_secs(i), false)
+            .is_ok());
+    }
+    // 5th failure triggers lockout; 6th attempt is rejected with <= 60s cooldown
+    let fifth = rl.check_and_record(ip, t0 + Duration::from_secs(4), false);
+    assert!(fifth.is_err());
+    let sixth = rl.check_and_record(ip, t0 + Duration::from_secs(5), false);
+    let wait = sixth.unwrap_err();
+    assert!(wait > Duration::ZERO && wait <= Duration::from_secs(60));
+
+    // After cooldown passes, IP is unblocked
+    assert!(rl
+        .check_and_record(ip, t0 + Duration::from_secs(65), true)
+        .is_ok());
+}
+
+#[tokio::test]
+async fn test_oversized_control_frame_rejected() {
+    let oversized_len = (MAX_CONTROL_FRAME as u32) + 1;
+    let mut raw = Vec::new();
+    raw.extend_from_slice(&oversized_len.to_be_bytes());
+    let mut cursor = std::io::Cursor::new(raw);
+    let err = read_frame(&mut cursor).await.unwrap_err();
+    assert!(matches!(err, ProtoError::FrameTooLarge(n) if n == MAX_CONTROL_FRAME + 1));
+
+    // Normal frame round-trips cleanly
+    let mut wire = Vec::new();
+    let msg = ControlMsg::Ping { ts_ms: 12345 };
+    write_frame(&mut wire, &msg).await.unwrap();
+    let mut rd = std::io::Cursor::new(wire);
+    assert_eq!(read_frame(&mut rd).await.unwrap(), msg);
+}
+
+#[test]
+fn test_peers_atomic_save_sets_0600() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("peers.json");
+    let peers = vec![PeerRecord {
+        peer_id: "peer-1".to_string(),
+        name: "Living Room Speaker".to_string(),
+        last_addr: "192.0.2.10".to_string(),
+        control_port: 47100,
+        peer_psk_hex: hex::encode([0xABu8; 32]),
+        preferred_mode: TransportMode::LanPcm,
+        trim_pct: 100,
+        auto_connect: true,
+    }];
+
+    save_peers_atomic(&path, &peers).unwrap();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    let loaded = load_peers(&path).unwrap();
+    assert_eq!(loaded, peers);
+}
