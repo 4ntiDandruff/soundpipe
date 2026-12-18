@@ -102,6 +102,22 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     }
 
     @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "window.__soundpipeHandleBack ? window.__soundpipeHandleBack() : 'none'",
+                    val -> {
+                        if (!"\"closed\"".equals(val)) {
+                            moveTaskToBack(true);
+                        }
+                    });
+            return;
+        }
+        moveTaskToBack(true);
+    }
+
+    @Override
     protected void onDestroy() {
         discoveryManager.stop();
         bgPool.shutdownNow();

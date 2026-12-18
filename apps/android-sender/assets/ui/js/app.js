@@ -93,6 +93,14 @@ window.soundpipeApp = function soundpipeApp() {
           }
         } catch (_) {}
       };
+      window.__soundpipeHandleBack = () => {
+        const openDlg = document.querySelector("dialog[open]");
+        if (openDlg) {
+          openDlg.close();
+          return "closed";
+        }
+        return "none";
+      };
       window.__soundpipeOnToast = (kind, msg) => {
         this.showToast(kind || "good", msg || "");
       };
