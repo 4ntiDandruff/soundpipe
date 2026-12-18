@@ -1,0 +1,256 @@
+use std::f32::consts::PI;
+
+use soundpipe_dsp::codec::{AudioDecoder, AudioEncoder};
+use soundpipe_dsp::jitter::JitterBuffer;
+use soundpipe_dsp::limiter::BrickwallLimiter;
+use soundpipe_dsp::meter::linear_to_dbfs;
+use soundpipe_dsp::mixer::MultiSenderMixer;
+use soundpipe_proto::ipc::TransportMode;
+use soundpipe_proto::packet::LAN_PCM_FRAME_SAMPLES;
+
+const SR: u32 = 48_000;
+
+fn gen_sine_stereo(freq_hz: f32, amp: f32, start_frame: usize, frames: usize) -> Vec<f32> {
+    let mut out = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        let t = (start_frame + i) as f32 / SR as f32;
+        let s = amp * (2.0 * PI * freq_hz * t).sin();
+        out.push(s);
+        out.push(s);
+    }
+    out
+}
+
+fn rms_dbfs(interleaved: &[f32]) -> f32 {
+    let sum_sq: f64 = interleaved.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+    let rms = (sum_sq / interleaved.len().max(1) as f64).sqrt() as f32;
+    linear_to_dbfs(rms)
+}
+
+fn peak_abs(interleaved: &[f32]) -> f32 {
+    interleaved
+        .iter()
+        .fold(0.0f32, |acc, &x| acc.max(x.abs()))
+}
+
+#[test]
+fn test_limiter_unity_below_threshold() {
+    let mut lim = BrickwallLimiter::new(SR, -0.5, 5.0, 50.0);
+    let amp = 10.0f32.powf(-12.0 / 20.0); // -12.00 dBFS peak
+    let mut buf = gen_sine_stereo(1000.0, amp, 0, 4800);
+    let in_rms = rms_dbfs(&buf[480..]); // skip first 240 stereo frames (5 ms lookahead)
+    let gr_db = lim.process_interleaved(&mut buf);
+    let steady = &buf[960..]; // well past 5 ms lookahead settling
+    let out_rms = rms_dbfs(steady);
+    let out_peak_db = linear_to_dbfs(peak_abs(steady));
+
+    assert!(
+        (out_rms - in_rms).abs() < 0.01,
+        "expected unity below -0.5 dBFS: in={in_rms:.4} dB out={out_rms:.4} dB"
+    );
+    assert!(out_peak_db <= -11.99, "out_peak_db={out_peak_db:.4}");
+    assert!(gr_db.abs() < 0.001, "expected 0.00 dB GR, got {gr_db:.4}");
+}
+
+#[test]
+fn test_two_fullscale_senders_sum_zero_clipping() {
+    let mut mixer = MultiSenderMixer::new(SR);
+    mixer.upsert_sender(1, 15);
+    mixer.upsert_sender(2, 15);
+
+    let mut max_abs = 0.0f32;
+    let mut max_gr = 0.0f32;
+    let mut total_clips = 0u64;
+    let mut out = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+
+    for seq in 0..80u32 {
+        let start = seq as usize * LAN_PCM_FRAME_SAMPLES;
+        let s1 = gen_sine_stereo(1000.0, 1.0, start, LAN_PCM_FRAME_SAMPLES);
+        let s2 = gen_sine_stereo(60.0, 1.0, start, LAN_PCM_FRAME_SAMPLES);
+        mixer.push_audio(1, seq, &s1);
+        mixer.push_audio(2, seq, &s2);
+        let tel = mixer.mix_block(&mut out);
+        for &v in &out {
+            assert!(v.is_finite(), "non-finite audio output");
+            if v.abs() > 0.945 {
+                total_clips += 1;
+            }
+            max_abs = max_abs.max(v.abs());
+        }
+        max_gr = max_gr.min(tel.limiter_gr_db);
+    }
+
+    assert_eq!(total_clips, 0, "clipped samples > 0.945 (-0.50 dBFS)");
+    assert!(
+        max_abs <= 0.945,
+        "peak exceeded -0.50 dBFS brickwall: {max_abs:.5}"
+    );
+    assert!(
+        max_abs > 0.85,
+        "limiter over-attenuated hot signal: max_abs={max_abs:.4}"
+    );
+    assert!(max_gr < -4.0, "expected active limiting GR, got {max_gr:.2}");
+}
+
+#[test]
+fn test_cubic_trim_50_percent_is_minus_18db() {
+    let mut mixer_full = MultiSenderMixer::new(SR);
+    mixer_full.upsert_sender(1, 15);
+    mixer_full.set_trim(1, 1.0);
+
+    let mut mixer_half = MultiSenderMixer::new(SR);
+    mixer_half.upsert_sender(1, 15);
+    mixer_half.set_trim(1, 0.50);
+
+    let mut full_steady = Vec::new();
+    let mut half_steady = Vec::new();
+    let mut out_a = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+    let mut out_b = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+
+    for seq in 0..40u32 {
+        let start = seq as usize * LAN_PCM_FRAME_SAMPLES;
+        let s = gen_sine_stereo(1000.0, 0.5, start, LAN_PCM_FRAME_SAMPLES);
+        mixer_full.push_audio(1, seq, &s);
+        mixer_half.push_audio(1, seq, &s);
+        mixer_full.mix_block(&mut out_a);
+        mixer_half.mix_block(&mut out_b);
+        if seq >= 15 {
+            full_steady.extend_from_slice(&out_a);
+            half_steady.extend_from_slice(&out_b);
+        }
+    }
+
+    let delta = rms_dbfs(&half_steady) - rms_dbfs(&full_steady);
+    assert!(
+        (delta - (-18.0618)).abs() <= 0.10,
+        "expected -18.06 ± 0.10 dB, got {delta:.3} dB"
+    );
+}
+
+#[test]
+fn test_jitter_buffer_reorders_and_conceals_loss() {
+    let mut jb = JitterBuffer::new(SR, 15, 120);
+    let f0 = gen_sine_stereo(440.0, 0.5, 0, LAN_PCM_FRAME_SAMPLES);
+    let f1 = gen_sine_stereo(440.0, 0.5, LAN_PCM_FRAME_SAMPLES, LAN_PCM_FRAME_SAMPLES);
+    let f2 = gen_sine_stereo(440.0, 0.5, 2 * LAN_PCM_FRAME_SAMPLES, LAN_PCM_FRAME_SAMPLES);
+    let f4 = gen_sine_stereo(440.0, 0.5, 4 * LAN_PCM_FRAME_SAMPLES, LAN_PCM_FRAME_SAMPLES);
+    let f5 = gen_sine_stereo(440.0, 0.5, 5 * LAN_PCM_FRAME_SAMPLES, LAN_PCM_FRAME_SAMPLES);
+
+    // Push out-of-order (0, 2, 1) and drop 3, then push 4, 5
+    jb.push(0, &f0);
+    jb.push(2, &f2);
+    jb.push(1, &f1);
+    jb.push(4, &f4);
+    jb.push(5, &f5);
+
+    let mut combined = Vec::new();
+    let mut blk = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+    let mut last_stats = Default::default();
+    for _ in 0..6 {
+        last_stats = jb.pop_resampled(&mut blk);
+        combined.extend_from_slice(&blk);
+    }
+
+    assert!(last_stats.lost_packets >= 1, "expected missing seq 3 counted");
+    // Check no harsh discontinuity spikes > 0.25 between consecutive samples on left channel
+    let mut max_step = 0.0f32;
+    for i in 1..(combined.len() / 2) {
+        let prev = combined[(i - 1) * 2];
+        let curr = combined[i * 2];
+        assert!(curr.is_finite());
+        max_step = max_step.max((curr - prev).abs());
+    }
+    assert!(
+        max_step <= 0.25,
+        "concealment produced harsh click: max_step={max_step:.4}"
+    );
+}
+
+#[test]
+fn test_drift_resampler_tracks_50ppm_without_overflow() {
+    let target_ms = 15u32;
+    let mut jb = JitterBuffer::new(SR, target_ms, 120);
+
+    // Prime buffer near target (3 blocks = 15 ms)
+    for seq in 0..3u32 {
+        let s = gen_sine_stereo(1000.0, 0.25, seq as usize * LAN_PCM_FRAME_SAMPLES, LAN_PCM_FRAME_SAMPLES);
+        jb.push(seq, &s);
+    }
+
+    let mut out = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+    let mut accum_extra = 0.0f64;
+    let mut stats = Default::default();
+
+    // Simulate +50 ppm sender clock (50 extra frames per 1_000_000 frames) over 1000 blocks (5 s)
+    // Wait: at +50 ppm, every 240 frames has +0.012 extra frames -> push extra 240-frame packet once every ~20_000 blocks,
+    // or more realistically push 240 frames while receiver pops slightly slower (+50 ppm fractional).
+    // Here we feed 240 frames per block and every 83 blocks (240*83 = 19920 frames -> 1 extra sample ~ 50 ppm) push 1 extra sample-frame.
+    for block in 0..600u32 {
+        accum_extra += (LAN_PCM_FRAME_SAMPLES as f64) * 50e-6;
+        let extra_frames = accum_extra.floor() as usize;
+        accum_extra -= extra_frames as f64;
+
+        let frames = LAN_PCM_FRAME_SAMPLES + extra_frames;
+        let s = gen_sine_stereo(1000.0, 0.25, block as usize * LAN_PCM_FRAME_SAMPLES, frames);
+        jb.push(3 + block, &s);
+
+        stats = jb.pop_resampled(&mut out);
+        assert!(
+            (stats.fill_ms - target_ms as f32).abs() <= 5.0,
+            "fill_ms drifted out of target ± 5 ms: {:.2} ms at block {}",
+            stats.fill_ms,
+            block
+        );
+    }
+
+    assert!(
+        stats.drift_ppm.abs() > 0.1,
+        "expected non-zero drift_ppm tracking +50 ppm, got {:.3}",
+        stats.drift_ppm
+    );
+}
+
+#[test]
+fn test_pcm_and_opus_codec_roundtrip_and_plc() {
+    // LAN_PCM 5 ms (240 frames) round-trip
+    let mut pcm_enc = AudioEncoder::new(TransportMode::LanPcm, 0).unwrap();
+    let mut pcm_dec = AudioDecoder::new(TransportMode::LanPcm).unwrap();
+    let src_pcm = gen_sine_stereo(1000.0, 0.5, 0, LAN_PCM_FRAME_SAMPLES);
+    let mut wire = Vec::new();
+    let mut dst_pcm = Vec::new();
+    pcm_enc.encode(&src_pcm, &mut wire).unwrap();
+    pcm_dec.decode(&wire, &mut dst_pcm).unwrap();
+    assert_eq!(dst_pcm.len(), src_pcm.len());
+    let pcm_err = (rms_dbfs(&dst_pcm) - rms_dbfs(&src_pcm)).abs();
+    assert!(pcm_err < 0.01, "PCM RMS error too high: {pcm_err:.5} dB");
+
+    // WAN_OPUS 10 ms (480 frames) encode/decode + PLC
+    let frame_samples = 480usize;
+    let mut opus_enc = AudioEncoder::new(TransportMode::WanOpus, 160).unwrap();
+    let mut opus_dec = AudioDecoder::new(TransportMode::WanOpus).unwrap();
+    let mut opus_steady_in = Vec::new();
+    let mut opus_steady_out = Vec::new();
+    for i in 0..12usize {
+        let src = gen_sine_stereo(1000.0, 0.5, i * frame_samples, frame_samples);
+        wire.clear();
+        opus_enc.encode(&src, &mut wire).unwrap();
+        assert!(!wire.is_empty() && wire.len() < 500);
+        opus_dec.decode(&wire, &mut dst_pcm).unwrap();
+        assert_eq!(dst_pcm.len(), frame_samples * 2);
+        if i >= 6 {
+            opus_steady_in.extend_from_slice(&src);
+            opus_steady_out.extend_from_slice(&dst_pcm);
+        }
+    }
+    let opus_err = (rms_dbfs(&opus_steady_out) - rms_dbfs(&opus_steady_in)).abs();
+    assert!(
+        opus_err <= 0.5,
+        "Opus 1 kHz RMS error exceeded ±0.5 dB: {opus_err:.3} dB"
+    );
+
+    // PLC frame must be finite and have right sample count
+    let mut plc = Vec::new();
+    opus_dec.decode_plc(frame_samples, &mut plc).unwrap();
+    assert_eq!(plc.len(), frame_samples * 2);
+    assert!(plc.iter().all(|x| x.is_finite()));
+}
