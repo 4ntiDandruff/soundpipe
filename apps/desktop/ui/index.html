@@ -1,5 +1,464 @@
 <!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>SoundPipe</title></head>
-<body>SoundPipe UI loading</body>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SoundPipe</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script src="js/i18n.js" defer></script>
+  <script src="js/app.js" defer></script>
+  <script src="vendor/alpine.min.js" defer></script>
+</head>
+<body class="bg-canvas text-fg min-h-screen select-none" x-data="soundpipeApp()" x-init="init()">
+
+  <header class="sticky top-0 z-40 bg-bar">
+    <div class="max-w-4xl mx-auto px-5 min-h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <svg class="w-6 h-6 fill-current text-fg shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+          <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+        </svg>
+        <span class="text-[17px] font-semibold tracking-tight text-fg" x-text="t('app_name')"></span>
+      </div>
+
+      <nav class="flex items-center p-1 rounded-[12px] bg-tile" aria-label="Role">
+        <button type="button" @click="setRole('sender')"
+                class="min-h-11 px-4 rounded-[8px] text-[14px] font-medium transition-colors"
+                :class="role === 'sender' ? 'bg-ctaBg text-ctaInk' : 'text-fg2 hover:bg-elevate'"
+                x-text="t('role_sender')"></button>
+        <button type="button" @click="setRole('receiver')"
+                class="min-h-11 px-4 rounded-[8px] text-[14px] font-medium transition-colors"
+                :class="role === 'receiver' ? 'bg-ctaBg text-ctaInk' : 'text-fg2 hover:bg-elevate'"
+                x-text="t('role_receiver')"></button>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <button type="button" @click="toggleLang()"
+                class="min-h-11 min-w-11 px-3 rounded-[12px] bg-tile text-fg text-xs font-semibold uppercase tracking-wider hover:bg-elevate transition-colors"
+                x-text="lang.toUpperCase()"></button>
+        <button type="button" @click="toggleTheme()"
+                class="min-h-11 px-3 rounded-[12px] bg-tile text-fg2 text-xs font-medium hover:bg-elevate hover:text-fg transition-colors"
+                x-text="theme === 'dark' ? t('theme_light') : t('theme_dark')"></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-5 py-6 space-y-5">
+
+    <template x-if="daemonStatus !== 'connected'">
+      <div class="p-4 rounded-[16px] bg-badBg text-badInk text-[14px] font-medium" x-text="t('daemon_reconnecting')"></div>
+    </template>
+
+    <template x-if="notice">
+      <div class="p-4 rounded-[16px] bg-goodBg text-goodInk text-[14px] font-medium" x-text="notice"></div>
+    </template>
+
+    <template x-for="alert in telemetry.alerts" :key="alert.kind">
+      <section class="p-5 rounded-[24px] bg-warnBg text-warnInk flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1 max-w-[58ch]">
+          <h2 class="text-[15px] font-semibold" x-text="alertTitle(alert)"></h2>
+          <p class="text-[14px] leading-relaxed" x-text="alertDesc(alert)"></p>
+        </div>
+        <button type="button" @click="runGainGuardFix(alert)"
+                class="min-h-11 px-5 rounded-[12px] bg-ctaBg text-ctaInk text-[14px] font-semibold shrink-0 hover:opacity-90 transition-opacity"
+                x-text="alertActionLabel(alert)"></button>
+      </section>
+    </template>
+
+    <!-- SENDER VIEW -->
+    <div x-show="role === 'sender'" class="space-y-5">
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('sender_eyebrow')"></p>
+            <h1 class="mt-1 text-[22px] font-semibold tracking-tight text-fg" x-text="t('sender_title')"></h1>
+            <p class="mt-1 text-[14px] text-fg2"
+               x-text="telemetry.connected ? (t('sender_connected') + ' ' + (telemetry.active_peer_name || '')) : t('sender_idle')"></p>
+          </div>
+          <template x-if="connectedPeerId">
+            <button type="button" @click="disconnect()"
+                    class="min-h-11 px-5 rounded-[12px] bg-badBg text-badInk text-[14px] font-semibold hover:opacity-90 transition-opacity"
+                    x-text="t('disconnect')"></button>
+          </template>
+        </div>
+
+        <div class="space-y-2">
+          <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('transport_label')"></p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 rounded-[12px] bg-elevate">
+            <button type="button" @click="selectTransportMode('lan_pcm')"
+                    class="min-h-11 px-4 rounded-[8px] text-[14px] font-medium transition-colors"
+                    :class="selectedMode === 'lan_pcm' ? 'bg-ctaBg text-ctaInk' : 'text-fg2 hover:bg-elevateHi'"
+                    x-text="t('mode_lan_pcm')"></button>
+            <button type="button" @click="selectTransportMode('wan_opus')"
+                    class="min-h-11 px-4 rounded-[8px] text-[14px] font-medium transition-colors"
+                    :class="selectedMode === 'wan_opus' ? 'bg-ctaBg text-ctaInk' : 'text-fg2 hover:bg-elevateHi'"
+                    x-text="t('mode_wan_opus')"></button>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-[12px] bg-elevate space-y-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs text-fg2">
+              <span>L</span>
+              <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_l_db)"></span>
+            </div>
+            <div class="sp-meter-track">
+              <div class="sp-meter-fill"
+                   :style="{ width: meterPct(telemetry.mixer_peak_l_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_l_db) }"></div>
+            </div>
+            <div class="flex items-center justify-between text-xs text-fg2">
+              <span>R</span>
+              <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_r_db)"></span>
+            </div>
+            <div class="sp-meter-track">
+              <div class="sp-meter-fill"
+                   :style="{ width: meterPct(telemetry.mixer_peak_r_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_r_db) }"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3 pt-2 text-xs">
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_rms')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(telemetry.mixer_rms_l_db)"></span>
+            </div>
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_latency')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="Math.round(telemetry.latency_ms) + ' ms'"></span>
+            </div>
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_clips')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="telemetry.clipped_samples"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-[17px] font-semibold text-fg" x-text="t('paired_servers')"></h2>
+          <button type="button" @click="openPairDialog('')"
+                  class="min-h-11 px-4 rounded-[12px] bg-ctaBg text-ctaInk text-[14px] font-semibold hover:opacity-90 transition-opacity"
+                  x-text="t('add_manual')"></button>
+        </div>
+
+        <template x-if="peers.length === 0">
+          <p class="text-[14px] text-fg2 leading-relaxed" x-text="t('no_paired_servers')"></p>
+        </template>
+
+        <div class="space-y-2">
+          <template x-for="peer in peers" :key="peer.peer_id">
+            <div class="p-3 rounded-[12px] bg-elevate flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-[15px] font-semibold text-fg" x-text="peer.name"></div>
+                <div class="text-xs font-mono tabular-nums text-fg3" x-text="peer.last_addr + ':' + peer.control_port"></div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" @click="connectedPeerId === peer.peer_id ? disconnect() : connectPeer(peer.peer_id)"
+                        class="min-h-11 px-4 rounded-[12px] text-[14px] font-semibold transition-colors"
+                        :class="connectedPeerId === peer.peer_id ? 'bg-badBg text-badInk' : 'bg-ctaBg text-ctaInk'"
+                        x-text="connectedPeerId === peer.peer_id ? t('disconnect') : t('connect')"></button>
+                <button type="button" @click="revokePeer(peer)"
+                        class="min-h-11 px-3 rounded-[12px] bg-elevateHi text-fg2 text-xs font-medium hover:text-fg transition-colors"
+                        x-text="t('revoke')"></button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-4">
+        <h2 class="text-[17px] font-semibold text-fg" x-text="t('discovered_lan')"></h2>
+        <template x-if="discovered.length === 0">
+          <p class="text-[14px] text-fg2" x-text="t('no_discovered')"></p>
+        </template>
+        <div class="space-y-2">
+          <template x-for="srv in discovered" :key="srv.addr + ':' + srv.control_port">
+            <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
+              <div>
+                <div class="text-[15px] font-semibold text-fg" x-text="srv.name"></div>
+                <div class="text-xs font-mono tabular-nums text-fg3" x-text="srv.addr + ':' + srv.control_port"></div>
+              </div>
+              <button type="button" @click="openPairDialog(srv.addr + ':' + srv.control_port)"
+                      class="min-h-11 px-4 rounded-[12px] bg-elevateHi text-fg text-[14px] font-medium hover:bg-ctaBg hover:text-ctaInk transition-colors"
+                      x-text="t('pair_btn')"></button>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-4">
+        <h2 class="text-[17px] font-semibold text-fg" x-text="t('sender_prefs')"></h2>
+        <label class="flex items-center justify-between gap-4 min-h-11 cursor-pointer">
+          <span class="text-[14px] text-fg2" x-text="t('auto_default_sink')"></span>
+          <input type="checkbox" class="w-5 h-5 accent-sky-400"
+                 x-model="config.auto_set_default_sink" @change="saveConfig()">
+        </label>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label class="block space-y-1">
+            <span class="text-xs text-fg3" x-text="t('lan_buffer')"></span>
+            <select class="w-full min-h-11 px-3 rounded-[12px] bg-elevate text-fg text-[14px] font-mono tabular-nums"
+                    x-model.number="config.lan_buffer_ms" @change="saveConfig()">
+              <option value="10">10 ms</option>
+              <option value="15">15 ms</option>
+              <option value="20">20 ms</option>
+              <option value="30">30 ms</option>
+            </select>
+          </label>
+          <label class="block space-y-1">
+            <span class="text-xs text-fg3" x-text="t('wan_buffer')"></span>
+            <select class="w-full min-h-11 px-3 rounded-[12px] bg-elevate text-fg text-[14px] font-mono tabular-nums"
+                    x-model.number="config.wan_buffer_ms" @change="saveConfig()">
+              <option value="20">20 ms</option>
+              <option value="30">30 ms</option>
+              <option value="40">40 ms</option>
+              <option value="60">60 ms</option>
+            </select>
+          </label>
+          <label class="block space-y-1">
+            <span class="text-xs text-fg3" x-text="t('opus_bitrate')"></span>
+            <select class="w-full min-h-11 px-3 rounded-[12px] bg-elevate text-fg text-[14px] font-mono tabular-nums"
+                    x-model.number="config.wan_bitrate_kbps" @change="saveConfig()">
+              <option value="128">128 kbps</option>
+              <option value="160">160 kbps</option>
+              <option value="192">192 kbps</option>
+            </select>
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <!-- RECEIVER VIEW -->
+    <div x-show="role === 'receiver'" class="space-y-5">
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('receiver_eyebrow')"></p>
+            <h1 class="mt-1 text-[22px] font-semibold tracking-tight text-fg" x-text="t('receiver_title')"></h1>
+            <p class="mt-1 text-[14px] text-fg2"
+               x-text="receiverRunning ? t('receiver_active') : t('receiver_stopped')"></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" @click="toggleReceiver()" :disabled="busy"
+                    class="min-h-11 px-5 rounded-[12px] text-[14px] font-semibold transition-colors"
+                    :class="receiverRunning ? 'bg-badBg text-badInk' : 'bg-ctaBg text-ctaInk'"
+                    x-text="receiverRunning ? t('stop_receiver') : t('start_receiver')"></button>
+            <button type="button" @click="startPinModal()" :disabled="!receiverRunning"
+                    class="min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[14px] font-medium hover:bg-elevateHi disabled:opacity-40 transition-colors"
+                    x-text="t('pair_new_device')"></button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-fg3" x-text="t('output_sink')"></span>
+              <button type="button" @click="loadSinks()"
+                      class="min-h-11 px-2 text-xs text-fg2 hover:text-fg transition-colors"
+                      x-text="t('refresh_sinks')"></button>
+            </div>
+            <select class="w-full min-h-11 px-3 rounded-[12px] bg-elevate text-fg text-[14px]"
+                    x-model="config.output_sink" @change="saveConfig()">
+              <option value="" x-text="t('default_system_sink')"></option>
+              <template x-for="sink in sinks" :key="sink.name">
+                <option :value="sink.name" x-text="sink.description + (sink.bt_codec ? (' [' + sink.bt_codec.toUpperCase() + ']') : '')"></option>
+              </template>
+            </select>
+          </div>
+
+          <div class="flex flex-col justify-end space-y-2">
+            <label class="flex items-center justify-between gap-3 min-h-11 px-3 rounded-[12px] bg-elevate cursor-pointer">
+              <span class="text-[14px] text-fg2" x-text="t('lock_unity')"></span>
+              <input type="checkbox" class="w-5 h-5 accent-sky-400"
+                     x-model="config.lock_output_unity" @change="saveConfig()">
+            </label>
+          </div>
+        </div>
+
+        <template x-if="telemetry.active_bt_codec">
+          <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
+            <div class="text-[14px] text-fg2">
+              <span x-text="t('bt_codec')"></span>:
+              <span class="font-mono font-semibold text-fg uppercase ml-1" x-text="telemetry.active_bt_codec"></span>
+            </div>
+            <template x-if="telemetry.active_bt_codec.toLowerCase() === 'sbc'">
+              <button type="button" @click="switchSbcXq()"
+                      class="min-h-11 px-4 rounded-[12px] bg-elevateHi text-fg text-xs font-semibold hover:bg-ctaBg hover:text-ctaInk transition-colors"
+                      x-text="t('upgrade_sbc_xq')"></button>
+            </template>
+          </div>
+        </template>
+      </section>
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="text-[17px] font-semibold text-fg" x-text="t('master_output')"></h2>
+          <span class="text-xs font-mono tabular-nums text-fg3" x-text="t('limiter_ceiling')"></span>
+        </div>
+
+        <div class="p-4 rounded-[12px] bg-elevate space-y-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs text-fg2">
+              <span>L</span>
+              <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_l_db)"></span>
+            </div>
+            <div class="sp-meter-track">
+              <div class="sp-meter-fill"
+                   :style="{ width: meterPct(telemetry.mixer_peak_l_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_l_db) }"></div>
+            </div>
+            <div class="flex items-center justify-between text-xs text-fg2">
+              <span>R</span>
+              <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_r_db)"></span>
+            </div>
+            <div class="sp-meter-track">
+              <div class="sp-meter-fill"
+                   :style="{ width: meterPct(telemetry.mixer_peak_r_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_r_db) }"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 text-xs">
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_rms')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(telemetry.mixer_rms_l_db)"></span>
+            </div>
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_gr')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.limiter_gr_db).toFixed(2) + ' dB'"></span>
+            </div>
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_clips')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="telemetry.clipped_samples"></span>
+            </div>
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_jitter')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.jitter_ms).toFixed(1) + ' ms'"></span>
+            </div>
+            <div>
+              <span class="text-fg3 block" x-text="t('meter_loss')"></span>
+              <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.packet_loss_pct).toFixed(2) + '%'"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-4">
+        <h2 class="text-[17px] font-semibold text-fg" x-text="t('active_senders')"></h2>
+        <template x-if="telemetry.senders.length === 0">
+          <p class="text-[14px] text-fg2 leading-relaxed" x-text="t('no_active_senders')"></p>
+        </template>
+
+        <div class="space-y-3">
+          <template x-for="s in telemetry.senders" :key="s.sender_id">
+            <div class="p-4 rounded-[12px] bg-elevate space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-[15px] font-semibold text-fg" x-text="s.name"></div>
+                  <div class="text-xs font-mono tabular-nums text-fg3"
+                       x-text="(s.mode === 'lan_pcm' ? 'PCM' : 'Opus') + ' · ' + Number(s.fill_ms).toFixed(1) + ' ms · ' + Number(s.drift_ppm).toFixed(1) + ' ppm'"></div>
+                </div>
+                <button type="button" @click="toggleSenderMute(s)"
+                        class="min-h-11 px-4 rounded-[12px] text-xs font-semibold transition-colors"
+                        :class="s.muted ? 'bg-badBg text-badInk' : 'bg-elevateHi text-fg'"
+                        x-text="s.muted ? t('unmute') : t('mute')"></button>
+              </div>
+
+              <div class="sp-meter-track">
+                <div class="sp-meter-fill"
+                     :style="{ width: meterPct(Math.max(s.peak_l_db, s.peak_r_db)) + '%', backgroundColor: meterColor(Math.max(s.peak_l_db, s.peak_r_db)) }"></div>
+              </div>
+
+              <div class="flex items-center gap-4">
+                <span class="text-xs text-fg3 w-12" x-text="t('trim')"></span>
+                <input type="range" min="0" max="100" class="sp-slider flex-1"
+                       :value="s.trim_pct"
+                       @input="setSenderTrim(s.sender_id, $event.target.value)">
+                <span class="text-xs font-mono tabular-nums text-fg w-12 text-right" x-text="s.trim_pct + '%'"></span>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <section class="p-6 rounded-[24px] bg-tile space-y-4">
+        <h2 class="text-[17px] font-semibold text-fg" x-text="t('paired_clients')"></h2>
+        <template x-if="peers.length === 0">
+          <p class="text-[14px] text-fg2" x-text="t('no_paired_clients')"></p>
+        </template>
+        <div class="space-y-2">
+          <template x-for="peer in peers" :key="peer.peer_id">
+            <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
+              <div>
+                <div class="text-[15px] font-semibold text-fg" x-text="peer.name"></div>
+                <div class="text-xs font-mono tabular-nums text-fg3" x-text="peer.last_addr"></div>
+              </div>
+              <button type="button" @click="revokePeer(peer)"
+                      class="min-h-11 px-4 rounded-[12px] bg-elevateHi text-fg2 text-xs font-medium hover:text-fg transition-colors"
+                      x-text="t('revoke')"></button>
+            </div>
+          </template>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div x-show="undoPeer" x-transition.opacity
+       class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 p-2 pl-4 rounded-[16px] bg-elevateHi text-fg text-[14px]">
+    <span x-text="t('peer_revoked') + (undoPeer ? ': ' + undoPeer.name : '')"></span>
+    <button type="button" @click="restoreRevokedPeer()"
+            class="min-h-11 px-4 rounded-[8px] bg-ctaBg text-ctaInk font-semibold text-xs hover:opacity-90 transition-opacity"
+            x-text="t('undo')"></button>
+  </div>
+
+  <!-- Sender Pair Dialog -->
+  <dialog id="pair-dialog" class="rounded-[20px] w-[min(420px,92vw)]">
+    <form @submit.prevent="submitPair()" class="p-6 space-y-4">
+      <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pair_title')"></h2>
+      <p class="text-[14px] text-fg2 leading-relaxed" x-text="t('dialog_pair_hint')"></p>
+
+      <label class="block space-y-1">
+        <span class="text-xs text-fg3" x-text="t('field_host')"></span>
+        <input type="text" required placeholder="192.0.2.10:47100"
+               class="w-full min-h-11 px-4 rounded-[12px] bg-elevate text-fg font-mono text-[14px]"
+               x-model="pairAddr">
+      </label>
+
+      <label class="block space-y-1">
+        <span class="text-xs text-fg3" x-text="t('field_pin')"></span>
+        <input type="text" required maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="000000"
+               class="w-full min-h-11 px-4 rounded-[12px] bg-elevate text-fg font-mono text-[20px] tracking-[0.25em] text-center tabular-nums"
+               x-model="pairPin">
+      </label>
+
+      <template x-if="pairError">
+        <p class="p-3 rounded-[12px] bg-badBg text-badInk text-xs font-medium" x-text="pairError"></p>
+      </template>
+
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" @click="closePairDialog()"
+                class="min-h-11 px-4 rounded-[12px] bg-elevate text-fg2 text-[14px] font-medium hover:bg-elevateHi transition-colors"
+                x-text="t('cancel')"></button>
+        <button type="submit" :disabled="busy"
+                class="min-h-11 px-5 rounded-[12px] bg-ctaBg text-ctaInk text-[14px] font-semibold hover:opacity-90 transition-opacity"
+                x-text="t('confirm_pair')"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Receiver PIN Dialog -->
+  <dialog id="pin-dialog" class="rounded-[20px] w-[min(380px,92vw)]">
+    <div class="p-6 space-y-4 text-center">
+      <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pin_title')"></h2>
+      <p class="text-[14px] text-fg2" x-text="t('dialog_pin_hint')"></p>
+      <div class="py-5 px-4 rounded-[12px] bg-elevate font-mono text-[36px] font-bold tracking-[0.25em] text-fg tabular-nums"
+           x-text="pairing.pin || '------'"></div>
+      <p class="text-xs font-mono tabular-nums text-fg3"
+         x-text="t('pin_expires') + ' ' + pairing.expires_in_secs + 's'"></p>
+      <button type="button" @click="stopPinModal()"
+              class="w-full min-h-11 px-5 rounded-[12px] bg-elevate text-fg text-[14px] font-semibold hover:bg-elevateHi transition-colors"
+              x-text="t('stop_pairing')"></button>
+    </div>
+  </dialog>
+
+</body>
 </html>
