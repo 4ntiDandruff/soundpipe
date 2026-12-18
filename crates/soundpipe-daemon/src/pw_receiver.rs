@@ -70,6 +70,9 @@ impl PwReceiverHandle {
                         "node.latency" => "240/48000",
                         "state.restore-props" => "false",
                         "state.default-volume" => "1.0",
+                        "node.pause-on-idle" => "false",
+                        "session.suspend-timeout-seconds" => "0",
+                        "node.always-process" => "true",
                     };
                     if let Some(ref sink) = target_sink {
                         let s = sink.trim();

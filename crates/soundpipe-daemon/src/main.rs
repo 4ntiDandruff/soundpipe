@@ -71,38 +71,6 @@ async fn main() {
     let runtime = DaemonRuntime::new(state);
     runtime.start_discovery().await;
 
-    // Zero-touch boot resume: restore active receiver or auto-connect sender peer after reboot/restart
-    let (boot_role, boot_rx, boot_sink, auto_peer) = {
-        let guard = runtime.state.inner.read().await;
-        (
-            guard.config.role,
-            guard.config.receiver_autostart,
-            guard.config.output_sink.clone(),
-            guard
-                .peers
-                .iter()
-                .find(|p| p.auto_connect)
-                .map(|p| p.peer_id.clone()),
-        )
-    };
-    if boot_role == soundpipe_proto::ipc::DaemonRole::Receiver && boot_rx {
-        let _ = runtime
-            .handle_request(soundpipe_proto::ipc::IpcRequest::StartReceiver {
-                target_sink: boot_sink,
-            })
-            .await;
-    } else if boot_role == soundpipe_proto::ipc::DaemonRole::Sender {
-        if let Some(peer_id) = auto_peer {
-            let _ = runtime
-                .handle_request(soundpipe_proto::ipc::IpcRequest::Connect {
-                    peer_id,
-                    mode: None,
-                    jitter_ms: None,
-                })
-                .await;
-        }
-    }
-
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let ipc = match IpcServerHandle::bind(args.socket_path.clone(), runtime.clone(), shutdown_tx)
         .await
@@ -113,6 +81,58 @@ async fn main() {
             std::process::exit(1);
         }
     };
+
+    // Zero-touch boot resume: retry up to 12x while PipeWire/WirePlumber finishes cold-boot init
+    let boot_rt = runtime.clone();
+    tokio::spawn(async move {
+        let (boot_role, boot_rx, boot_sink, auto_peer) = {
+            let guard = boot_rt.state.inner.read().await;
+            (
+                guard.config.role,
+                guard.config.receiver_autostart,
+                guard.config.output_sink.clone(),
+                guard
+                    .peers
+                    .iter()
+                    .find(|p| p.auto_connect)
+                    .map(|p| p.peer_id.clone()),
+            )
+        };
+        for attempt in 0..12u32 {
+            let resp = if boot_role == soundpipe_proto::ipc::DaemonRole::Receiver && boot_rx {
+                Some(
+                    boot_rt
+                        .handle_request(soundpipe_proto::ipc::IpcRequest::StartReceiver {
+                            target_sink: boot_sink.clone(),
+                        })
+                        .await,
+                )
+            } else if boot_role == soundpipe_proto::ipc::DaemonRole::Sender {
+                if let Some(ref peer_id) = auto_peer {
+                    Some(
+                        boot_rt
+                            .handle_request(soundpipe_proto::ipc::IpcRequest::Connect {
+                                peer_id: peer_id.clone(),
+                                mode: None,
+                                jitter_ms: None,
+                            })
+                            .await,
+                    )
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            match resp {
+                None | Some(soundpipe_proto::ipc::IpcResponse::State(_)) => break,
+                Some(_) if attempt < 11 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                }
+                Some(_) => break,
+            }
+        }
+    });
 
     #[cfg(unix)]
     let mut sigterm =

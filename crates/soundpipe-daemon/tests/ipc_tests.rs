@@ -198,3 +198,29 @@ async fn test_set_mode_preserves_active_sender_and_receiver() {
         other => panic!("expected State response, got {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn test_disconnect_clears_peer_auto_connect() {
+    let dir = tempdir().unwrap();
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    state
+        .upsert_peer(soundpipe_proto::config::PeerRecord {
+            peer_id: "peer-boot-1".into(),
+            name: "receiver-box".into(),
+            peer_psk_hex: "00".repeat(32),
+            last_addr: "192.0.2.10".into(),
+            control_port: 47100,
+            preferred_mode: soundpipe_proto::ipc::TransportMode::LanPcm,
+            trim_pct: 100,
+            auto_connect: true,
+        })
+        .await
+        .unwrap();
+
+    let runtime = DaemonRuntime::new(state.clone());
+    let resp = runtime.handle_request(IpcRequest::Disconnect).await;
+    assert!(matches!(resp, IpcResponse::Ok { .. }));
+
+    let g = state.inner.read().await;
+    assert!(!g.peers[0].auto_connect, "explicit Disconnect must clear auto_connect");
+}

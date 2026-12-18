@@ -181,7 +181,14 @@ impl DaemonRuntime {
             } => self.connect_sender(&peer_id, mode, jitter_ms).await,
             IpcRequest::Disconnect => {
                 self.stop_sender_inner().await;
-                self.state.inner.write().await.active_alerts.clear();
+                {
+                    let mut guard = self.state.inner.write().await;
+                    guard.active_alerts.clear();
+                    for p in &mut guard.peers {
+                        p.auto_connect = false;
+                    }
+                }
+                let _ = self.state.save_peers().await;
                 IpcResponse::Ok {
                     message: "disconnected".into(),
                 }
@@ -428,10 +435,15 @@ impl DaemonRuntime {
                 return err_resp("peer_not_found", "peer does not exist");
             };
             guard.config.role = DaemonRole::Sender;
+            guard.config.receiver_autostart = false;
             guard.connected_peer_id = Some(p.peer_id.clone());
+            for rec in &mut guard.peers {
+                rec.auto_connect = rec.peer_id == p.peer_id;
+            }
             (p, guard.config.clone())
         };
         let _ = self.state.save_config().await;
+        let _ = self.state.save_peers().await;
 
         let mode = mode_override.unwrap_or(peer.preferred_mode);
         let jitter_ms = jitter_override.unwrap_or(match mode {

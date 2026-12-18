@@ -25,6 +25,7 @@ struct SenderSlot {
     jitter: JitterBuffer,
     meter: LevelMeter,
     trim_vol: f32,
+    current_gain: f32,
     muted: bool,
     scratch: Vec<f32>,
     last_levels: LevelSnapshot,
@@ -56,6 +57,7 @@ impl MultiSenderMixer {
             jitter: JitterBuffer::new(self.sample_rate, target_ms, max_ms),
             meter: LevelMeter::new(),
             trim_vol: 1.0,
+            current_gain: 0.0,
             muted: false,
             scratch: Vec::with_capacity(1920),
             last_levels: LevelSnapshot::default(),
@@ -93,19 +95,36 @@ impl MultiSenderMixer {
         for (&sender_id, slot) in &mut self.senders {
             slot.scratch.resize(out.len(), 0.0);
             let jstats = slot.jitter.pop_resampled(&mut slot.scratch);
-            let gain = if slot.muted {
+            let target_gain = if slot.muted {
                 0.0
             } else {
                 let v = slot.trim_vol.clamp(0.0, 1.0);
                 v * v * v
             };
+            // Smooth 5ms linear gain slew eliminates digital step clicks ("jeduk") on start/mute/trim
+            let max_step = 1.0 / ((self.sample_rate as f32 * 0.005).max(1.0));
 
-            if gain > 0.0 {
-                for (dst, src) in out.iter_mut().zip(slot.scratch.iter_mut()) {
-                    *src *= gain;
-                    *dst += *src;
+            if target_gain > 0.0 || slot.current_gain > 1e-6 {
+                for (dst_frame, src_frame) in out
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(slot.scratch.as_chunks_mut::<2>().0.iter_mut())
+                {
+                    let delta = target_gain - slot.current_gain;
+                    if delta.abs() <= max_step {
+                        slot.current_gain = target_gain;
+                    } else {
+                        slot.current_gain += delta.signum() * max_step;
+                    }
+                    let g = slot.current_gain;
+                    src_frame[0] *= g;
+                    src_frame[1] *= g;
+                    dst_frame[0] += src_frame[0];
+                    dst_frame[1] += src_frame[1];
                 }
             } else {
+                slot.current_gain = 0.0;
                 slot.scratch.fill(0.0);
             }
 

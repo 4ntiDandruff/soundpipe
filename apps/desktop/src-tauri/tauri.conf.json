@@ -44,7 +44,10 @@
         "files": {
           "/usr/bin/soundpiped": "../../../target/release/soundpiped",
           "/usr/bin/soundpipe-ctl": "../../../target/release/soundpipe-ctl",
-          "/usr/lib/systemd/user/soundpiped.service": "../../../packaging/systemd/soundpiped.service"
+          "/usr/lib/systemd/user/soundpiped.service": "../../../packaging/systemd/soundpiped.service",
+          "/usr/lib/systemd/user-preset/90-soundpipe.preset": "../../../packaging/systemd/90-soundpipe.preset",
+          "/etc/wireplumber/wireplumber.conf.d/51-soundpipe-no-suspend.conf": "../../../packaging/wireplumber/51-soundpipe-no-suspend.conf",
+          "/etc/xdg/autostart/soundpipe.desktop": "../../../packaging/autostart/soundpipe.desktop"
         }
       },
       "appimage": {

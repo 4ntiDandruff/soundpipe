@@ -285,3 +285,43 @@ fn test_generate_test_tone_left_right_stereo_clean() {
         assert!(blk.iter().all(|x| x.is_finite() && x.abs() <= 0.30));
     }
 }
+
+#[test]
+fn test_mixer_mute_unmute_declick_ramp_has_no_step_pop() {
+    let mut mixer = MultiSenderMixer::new(SR);
+    mixer.upsert_sender(1, 15);
+    mixer.set_trim(1, 1.0);
+
+    let dc_block = vec![0.8f32; LAN_PCM_FRAME_SAMPLES * 2];
+    let mut out = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+
+    // Prime & reach steady state
+    for seq in 0..10u32 {
+        mixer.push_audio(1, seq, &dc_block);
+        mixer.mix_block(&mut out);
+    }
+    let last_before_mute = out[out.len() - 2];
+    assert!(last_before_mute > 0.7, "expected steady signal before mute, got {last_before_mute}");
+
+    // Mute must ramp smoothly over 5ms across limiter lookahead (no sudden 0.8 -> 0.0 pop)
+    mixer.set_mute(1, true);
+    let mut prev = last_before_mute;
+    let mut max_step = 0.0f32;
+    for seq in 10..13u32 {
+        mixer.push_audio(1, seq, &dc_block);
+        mixer.mix_block(&mut out);
+        for frame in out.as_chunks::<2>().0 {
+            let delta = (frame[0] - prev).abs();
+            max_step = max_step.max(delta);
+            prev = frame[0];
+        }
+    }
+    assert!(
+        max_step < 0.02,
+        "abrupt pop detected during mute fade-out: max_step={max_step:.4}"
+    );
+    assert!(
+        prev.abs() < 0.02,
+        "expected muted fade-out to reach near zero after limiter lookahead, got {prev}"
+    );
+}

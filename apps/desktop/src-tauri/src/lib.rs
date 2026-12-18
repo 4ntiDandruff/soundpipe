@@ -101,14 +101,18 @@ fn try_focus_existing_gui(sock: &PathBuf) -> bool {
 }
 
 pub fn run() {
+    let start_minimized = std::env::args().any(|a| a == "--minimized" || a == "--tray");
     let gui_sock = gui_wakeup_socket_path();
-    if try_focus_existing_gui(&gui_sock) {
+    if !start_minimized && try_focus_existing_gui(&gui_sock) {
+        return;
+    }
+    if start_minimized && StdUnixStream::connect(&gui_sock).is_ok() {
         return;
     }
 
     let socket_path = default_socket_path();
     let ipc = IpcClient::new(socket_path.clone());
-    let (telemetry_active_tx, telemetry_active_rx) = watch::channel(true);
+    let (telemetry_active_tx, telemetry_active_rx) = watch::channel(!start_minimized);
 
     let cleanup_sock = gui_sock.clone();
     tauri::Builder::default()
@@ -155,6 +159,11 @@ pub fn run() {
                 }
             });
 
+            if start_minimized {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+            }
             let _ = tray::setup_tray(app.handle());
             Ok(())
         })

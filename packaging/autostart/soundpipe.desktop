@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SoundPipe
+Comment=Zero-bloat PipeWire audio tunnel (tray autostart)
+Exec=/usr/bin/soundpipe --minimized
+Icon=soundpipe
+Terminal=false
+Categories=AudioVideo;Audio;Network;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
