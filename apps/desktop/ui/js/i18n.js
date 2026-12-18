@@ -85,7 +85,14 @@ window.SOUNDPIPE_I18N = {
     dialog_pin_title: "Pairing PIN",
     dialog_pin_hint: "Enter this 6-digit PIN on the Sender PC.",
     pin_expires: "Expires in",
-    stop_pairing: "Close PIN"
+    stop_pairing: "Close PIN",
+    about_developer: "About Developer",
+    dev_name: "Hizam Nahari",
+    dev_role: "Hardware Technician & Linux Sysadmin · Megapass Intra Solusindo",
+    dev_bio: "Built with a zero-bloat philosophy for clean, low-latency Linux audio tunneling across LAN and Tailscale.",
+    dev_site_label: "megapass.web.id/teknisi",
+    dev_visit_btn: "Open megapass.web.id/teknisi",
+    dev_opening: "Opening megapass.web.id/teknisi"
   },
   id: {
     app_name: "SoundPipe",
@@ -173,6 +180,13 @@ window.SOUNDPIPE_I18N = {
     dialog_pin_title: "PIN Pairing",
     dialog_pin_hint: "Masukkan PIN 6 digit ini di PC Pengirim.",
     pin_expires: "Berlaku",
-    stop_pairing: "Tutup PIN"
+    stop_pairing: "Tutup PIN",
+    about_developer: "Tentang Pengembang",
+    dev_name: "Hizam Nahari",
+    dev_role: "Teknisi Perangkat Keras & Sysadmin Linux · Megapass Intra Solusindo",
+    dev_bio: "Dibangun dengan prinsip zero-bloat untuk tunneling audio Linux yang bersih dan latensi rendah lewat LAN maupun Tailscale.",
+    dev_site_label: "megapass.web.id/teknisi",
+    dev_visit_btn: "Buka megapass.web.id/teknisi",
+    dev_opening: "Membuka megapass.web.id/teknisi"
   }
 };

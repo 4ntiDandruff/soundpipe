@@ -267,6 +267,28 @@ function soundpipeApp() {
       if (dlg && dlg.open) dlg.close();
     },
 
+    openAboutDialog() {
+      this.closeDropdowns();
+      const dlg = document.getElementById("about-dialog");
+      if (dlg && !dlg.open) dlg.showModal();
+    },
+
+    closeAboutDialog() {
+      const dlg = document.getElementById("about-dialog");
+      if (dlg && dlg.open) dlg.close();
+    },
+
+    async openDeveloperPage() {
+      this.showNotice(this.t("dev_opening"));
+      if (hasTauri) {
+        try {
+          await window.__TAURI__.core.invoke("open_developer_url");
+        } catch (err) {
+          this.showNotice(String(err));
+        }
+      }
+    },
+
     async init() {
       this.applyTheme();
       if (hasTauri) {

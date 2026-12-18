@@ -99,3 +99,11 @@ async fn test_ipc_client_reconnects_after_daemon_restart() {
     assert!(matches!(r2, IpcResponse::Ok { ref message } if message == "gen-2"));
     t2.await.unwrap();
 }
+
+#[test]
+fn test_developer_url_is_allowlisted() {
+    assert_eq!(
+        soundpipe_desktop::DEVELOPER_URL,
+        "https://megapass.web.id/teknisi/"
+    );
+}

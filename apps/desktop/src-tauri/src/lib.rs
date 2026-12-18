@@ -49,9 +49,39 @@ async fn ipc_call(
     }
 }
 
+pub const DEVELOPER_URL: &str = "https://megapass.web.id/teknisi/";
+
 #[tauri::command]
 fn set_telemetry_active(state: tauri::State<'_, DesktopState>, active: bool) {
     let _ = state.telemetry_active_tx.send(active);
+}
+
+#[tauri::command]
+fn open_developer_url() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(DEVELOPER_URL);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(DEVELOPER_URL);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", DEVELOPER_URL]);
+        c
+    };
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to open developer page: {e}"))
 }
 
 fn gui_wakeup_socket_path() -> PathBuf {
@@ -86,7 +116,7 @@ pub fn run() {
             ipc,
             telemetry_active_tx: telemetry_active_tx.clone(),
         })
-        .invoke_handler(tauri::generate_handler![ipc_call, set_telemetry_active])
+        .invoke_handler(tauri::generate_handler![ipc_call, set_telemetry_active, open_developer_url])
         .setup(move |app| {
             let handle = app.handle().clone();
             let sock = socket_path.clone();

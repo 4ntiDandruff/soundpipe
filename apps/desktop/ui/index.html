@@ -35,6 +35,12 @@
             <path fill-rule="evenodd" clip-rule="evenodd" d="M9.528 1.718a.75.75 0 0 1 .162.819A8.97 8.97 0 0 0 9 6a9 9 0 0 0 9 9 8.97 8.97 0 0 0 3.463-.69.75.75 0 0 1 .981.98 10.503 10.503 0 0 1-9.694 6.46c-5.799 0-10.5-4.7-10.5-10.5 0-4.368 2.667-8.112 6.46-9.694a.75.75 0 0 1 .818.162Z"/>
           </svg>
         </button>
+        <button type="button" @click="openAboutDialog()" :aria-label="t('about_developer')"
+                class="sp-btn min-h-11 min-w-11 flex items-center justify-center rounded-[12px] bg-tile text-fg2 hover:bg-elevate hover:text-fg">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm8.706-1.442c1.146-.573 2.437.463 2.126 1.706l-.709 2.836.042-.02a.75.75 0 0 1 .67 1.34l-.04.022c-1.147.573-2.438-.463-2.127-1.706l.71-2.836-.042.02a.75.75 0 1 1-.671-1.34l.041-.022ZM12 9a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Z"/>
+          </svg>
+        </button>
         <button type="button" @click="openSettingsDialog()" :aria-label="t('settings')"
                 class="sp-btn min-h-11 min-w-11 flex items-center justify-center rounded-[12px] bg-tile text-fg2 hover:bg-elevate hover:text-fg">
           <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -468,6 +474,58 @@
           </template>
         </div>
       </div>
+
+      <!-- Compact About Developer Row inside Settings -->
+      <div class="px-3.5 py-2.5 rounded-[14px] bg-elevate flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('about_developer')"></div>
+          <div class="text-[13px] font-semibold text-fg truncate" x-text="t('dev_name') + ' · Megapass'"></div>
+        </div>
+        <button type="button" @click="openDeveloperPage()"
+                class="sp-btn min-h-11 px-3.5 rounded-[10px] bg-ctaBg text-ctaInk text-xs font-semibold hover:opacity-90 flex items-center gap-1.5 shrink-0">
+          <span x-text="t('dev_site_label')"></span>
+          <svg class="w-3.5 h-3.5 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z"/>
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- About Developer Dialog -->
+  <dialog id="about-dialog" class="rounded-[24px] w-[min(430px,92vw)]">
+    <div class="p-6 space-y-5">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <svg class="w-5 h-5 fill-current text-fg shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+            <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+          </svg>
+          <div>
+            <h2 class="text-[16px] font-semibold text-fg leading-tight" x-text="t('about_developer')"></h2>
+            <p class="text-xs font-mono text-fg3">SoundPipe 0.1.0 · MIT</p>
+          </div>
+        </div>
+        <button type="button" @click="closeAboutDialog()"
+                class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevate text-fg2 text-xs font-semibold hover:bg-elevateHi hover:text-fg"
+                x-text="t('close')"></button>
+      </div>
+
+      <div class="p-4 rounded-[16px] bg-elevate space-y-2">
+        <div class="text-[18px] font-semibold text-fg tracking-tight" x-text="t('dev_name')"></div>
+        <div class="text-[13px] font-medium text-fg2 text-pretty" x-text="t('dev_role')"></div>
+        <p class="text-xs text-fg3 leading-relaxed text-pretty pt-0.5" x-text="t('dev_bio')"></p>
+      </div>
+
+      <button type="button" @click="openDeveloperPage()"
+              class="sp-btn w-full min-h-12 px-5 rounded-full bg-ctaBg text-ctaInk text-[14px] font-semibold hover:opacity-90 flex items-center justify-center gap-2">
+        <span x-text="t('dev_visit_btn')"></span>
+        <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z"/>
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z"/>
+        </svg>
+      </button>
     </div>
   </dialog>
 
