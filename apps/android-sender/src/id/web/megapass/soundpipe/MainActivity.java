@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -240,7 +241,12 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             pushToast("bad", "MediaProjection unavailable on this device");
             return;
         }
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION);
+        Intent captureIntent =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                        ? mpm.createScreenCaptureIntent(
+                                MediaProjectionConfig.createConfigForDefaultDisplay())
+                        : mpm.createScreenCaptureIntent();
+        startActivityForResult(captureIntent, REQ_MEDIA_PROJECTION);
     }
 
     @Override
