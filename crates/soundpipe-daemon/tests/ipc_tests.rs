@@ -4,7 +4,7 @@ use std::time::Duration;
 use soundpipe_daemon::ipc_server::IpcServerHandle;
 use soundpipe_daemon::runtime::DaemonRuntime;
 use soundpipe_daemon::state::DaemonState;
-use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+use soundpipe_proto::ipc::{DaemonRole, IpcRequest, IpcResponse};
 use tempfile::tempdir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -134,4 +134,67 @@ async fn test_play_test_tone_disconnected_sender_returns_error() {
     assert!(matches!(resp, IpcResponse::Error { ref code, .. } if code == "not_connected"));
 
     srv.shutdown();
+}
+
+#[tokio::test]
+async fn test_set_mode_preserves_active_sender_and_receiver() {
+    let dir = tempdir().unwrap();
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    let runtime = DaemonRuntime::new(state.clone());
+
+    // Simulate active Sender: switching to Receiver view must NOT drop Sender
+    {
+        let mut g = state.inner.write().await;
+        g.config.role = DaemonRole::Sender;
+        g.connected_peer_id = Some("peer-live-1".to_string());
+    }
+    let resp = runtime
+        .handle_request(IpcRequest::SetMode {
+            role: DaemonRole::Receiver,
+        })
+        .await;
+    match resp {
+        IpcResponse::State(st) => {
+            assert_eq!(st.connected_peer_id.as_deref(), Some("peer-live-1"));
+            assert_eq!(st.role, DaemonRole::Sender);
+        }
+        other => panic!("expected State response, got {other:?}"),
+    }
+
+    // Simulate active Receiver: switching to Sender view must NOT drop Receiver
+    {
+        let mut g = state.inner.write().await;
+        g.connected_peer_id = None;
+        g.config.role = DaemonRole::Receiver;
+        g.receiver_running = true;
+    }
+    let resp2 = runtime
+        .handle_request(IpcRequest::SetMode {
+            role: DaemonRole::Sender,
+        })
+        .await;
+    match resp2 {
+        IpcResponse::State(st) => {
+            assert!(st.receiver_running, "active receiver must not be stopped by SetMode");
+            assert_eq!(st.role, DaemonRole::Receiver);
+        }
+        other => panic!("expected State response, got {other:?}"),
+    }
+
+    // When both are idle, SetMode updates preferred role cleanly
+    {
+        let mut g = state.inner.write().await;
+        g.receiver_running = false;
+    }
+    let resp3 = runtime
+        .handle_request(IpcRequest::SetMode {
+            role: DaemonRole::Sender,
+        })
+        .await;
+    match resp3 {
+        IpcResponse::State(st) => {
+            assert_eq!(st.role, DaemonRole::Sender);
+        }
+        other => panic!("expected State response, got {other:?}"),
+    }
 }

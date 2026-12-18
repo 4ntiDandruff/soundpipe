@@ -111,17 +111,21 @@ impl DaemonRuntime {
                 IpcResponse::State(Box::new(self.state.snapshot().await))
             }
             IpcRequest::SetMode { role } => {
-                if role == DaemonRole::Sender {
-                    self.stop_receiver_inner().await;
-                } else {
-                    self.stop_sender_inner().await;
-                }
-                {
+                // Never kill a live Sender or Receiver merely for switching view tabs;
+                // only persist preferred idle role when neither engine is actively running.
+                let updated = {
                     let mut guard = self.state.inner.write().await;
-                    guard.config.role = role;
-                }
-                if let Err(e) = self.state.save_config().await {
-                    return err_resp("config_save_failed", &e.to_string());
+                    if guard.receiver_running || guard.connected_peer_id.is_some() {
+                        false
+                    } else {
+                        guard.config.role = role;
+                        true
+                    }
+                };
+                if updated {
+                    if let Err(e) = self.state.save_config().await {
+                        return err_resp("config_save_failed", &e.to_string());
+                    }
                 }
                 self.refresh_gain_guard().await;
                 IpcResponse::State(Box::new(self.state.snapshot().await))
@@ -640,8 +644,15 @@ impl DaemonRuntime {
     async fn play_test_tone(&self) -> IpcResponse {
         let (role, receiver_running, output_sink) = {
             let guard = self.state.inner.read().await;
+            let effective_role = if guard.receiver_running {
+                DaemonRole::Receiver
+            } else if guard.connected_peer_id.is_some() {
+                DaemonRole::Sender
+            } else {
+                guard.config.role
+            };
             (
-                guard.config.role,
+                effective_role,
                 guard.receiver_running,
                 guard.config.output_sink.clone(),
             )
@@ -837,8 +848,15 @@ impl DaemonRuntime {
     pub async fn refresh_gain_guard(&self) {
         let (role, output_sink, is_sender_connected, is_receiver_running, lock_unity) = {
             let guard = self.state.inner.read().await;
+            let effective_role = if guard.receiver_running {
+                DaemonRole::Receiver
+            } else if guard.connected_peer_id.is_some() {
+                DaemonRole::Sender
+            } else {
+                guard.config.role
+            };
             (
-                guard.config.role,
+                effective_role,
                 guard.config.output_sink.clone(),
                 guard.connected_peer_id.is_some(),
                 guard.receiver_running,

@@ -225,7 +225,14 @@ impl DaemonState {
 
     pub async fn build_telemetry(&self) -> TelemetryTick {
         let guard = self.inner.read().await;
-        if guard.config.role == DaemonRole::Sender {
+        let effective_role = if guard.receiver_running {
+            DaemonRole::Receiver
+        } else if guard.connected_peer_id.is_some() {
+            DaemonRole::Sender
+        } else {
+            guard.config.role
+        };
+        if effective_role == DaemonRole::Sender {
             let mut t = guard.sender_telemetry.clone();
             t.role = DaemonRole::Sender;
             t.receiver_running = guard.receiver_running;
@@ -322,7 +329,13 @@ impl DaemonState {
         };
 
         DaemonStateSnapshot {
-            role: guard.config.role,
+            role: if guard.receiver_running {
+                DaemonRole::Receiver
+            } else if guard.connected_peer_id.is_some() {
+                DaemonRole::Sender
+            } else {
+                guard.config.role
+            },
             config: guard.config.clone(),
             peers: guard.peers.iter().map(PublicPeer::from).collect(),
             discovered: guard.discovered.clone(),

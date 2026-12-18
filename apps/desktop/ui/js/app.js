@@ -4,6 +4,7 @@ function soundpipeApp() {
   return {
     daemonStatus: "connected",
     role: "sender",
+    tabInitialized: false,
     theme: "dark",
     lang: "en",
     openDropdown: null,
@@ -88,6 +89,9 @@ function soundpipeApp() {
           const modeTxt = this.selectedMode === "lan_pcm" ? this.t("mode_lan") : this.t("mode_wan");
           return this.t("sender_streaming_to") + " " + peer.name + " · " + modeTxt;
         }
+        if (this.receiverRunning) {
+          return this.t("bg_receiver_running") + " " + this.selectedSinkShortLabel();
+        }
         if (peer) {
           return this.t("sender_ready_for") + " " + peer.name;
         }
@@ -100,6 +104,11 @@ function soundpipeApp() {
           return this.t("receiver_listening_on") + " " + sinkName + " · " + count + " " + this.t("senders_connected_suffix");
         }
         return this.t("receiver_listening_on") + " " + sinkName;
+      }
+      if (this.connectedPeerId) {
+        const peer = this.activeOrSelectedPeer();
+        const target = peer ? peer.name : this.t("role_receiver");
+        return this.t("bg_sender_running") + " " + target;
       }
       return this.t("receiver_stopped");
     },
@@ -152,6 +161,7 @@ function soundpipeApp() {
     },
 
     audioSignalActive() {
+      if (!this.isActive()) return false;
       const peak = Math.max(
         Number(this.telemetry.mixer_peak_l_db || -120),
         Number(this.telemetry.mixer_peak_r_db || -120)
@@ -286,7 +296,14 @@ function soundpipeApp() {
 
     applyState(st) {
       if (!st) return;
-      this.role = st.role || "sender";
+      if (!this.tabInitialized) {
+        this.role = st.receiver_running
+          ? "receiver"
+          : st.connected_peer_id
+            ? "sender"
+            : (st.role || "sender");
+        this.tabInitialized = true;
+      }
       this.config = st.config || this.config;
       if (this.config.output_sink === "") {
         this.config.output_sink = null;
@@ -339,11 +356,15 @@ function soundpipeApp() {
     async setRole(nextRole) {
       if (this.role === nextRole) return;
       this.closeDropdowns();
-      const resp = await this.invokeIpc({ cmd: "set_mode", role: nextRole });
-      if (resp && resp.type === "state") {
-        this.applyState(resp);
-        if (nextRole === "receiver") {
-          await this.loadSinks();
+      this.role = nextRole;
+      if (nextRole === "receiver") {
+        await this.loadSinks();
+      }
+      // Only persist preferred idle role when neither Sender nor Receiver is running
+      if (!this.connectedPeerId && !this.receiverRunning) {
+        const resp = await this.invokeIpc({ cmd: "set_mode", role: nextRole });
+        if (resp && resp.type === "state") {
+          this.applyState(resp);
         }
       }
     },
@@ -627,6 +648,7 @@ function soundpipeApp() {
     },
 
     meterPct(db) {
+      if (!this.isActive()) return 0;
       const v = Number(db);
       if (!Number.isFinite(v) || v <= -60) return 0;
       if (v >= 0) return 100;
