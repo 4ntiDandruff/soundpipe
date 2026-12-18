@@ -201,20 +201,27 @@ impl JitterBuffer {
             }
         }
 
-        // Smooth PI clock-drift tracker based on EMA fill level
-        let fill = self.pcm.len() as f64;
-        self.ema_fill = self.ema_fill * 0.92 + fill * 0.08;
-        let err = self.ema_fill - self.target_frames as f64;
-        let kp = 2.5e-6;
-        let ki = 1.5e-7;
-        self.drift_int = (self.drift_int + ki * err).clamp(-MAX_DRIFT_RATIO, MAX_DRIFT_RATIO);
-        let rate_offset = if err.abs() < 0.05 && self.drift_int.abs() < 1e-7 {
-            0.0
+        // Smooth PI clock-drift tracker; freeze & re-center when stream is idle/empty
+        let read_rate = if self.pcm.is_empty() {
+            self.drift_int = 0.0;
+            self.drift_ppm = 0.0;
+            self.ema_fill = self.target_frames as f64;
+            1.0
         } else {
-            (kp * err + self.drift_int).clamp(-MAX_DRIFT_RATIO, MAX_DRIFT_RATIO)
+            let fill = self.pcm.len() as f64;
+            self.ema_fill = self.ema_fill * 0.92 + fill * 0.08;
+            let err = self.ema_fill - self.target_frames as f64;
+            let kp = 2.5e-6;
+            let ki = 1.5e-7;
+            self.drift_int = (self.drift_int + ki * err).clamp(-MAX_DRIFT_RATIO, MAX_DRIFT_RATIO);
+            let rate_offset = if err.abs() < 0.05 && self.drift_int.abs() < 1e-7 {
+                0.0
+            } else {
+                (kp * err + self.drift_int).clamp(-MAX_DRIFT_RATIO, MAX_DRIFT_RATIO)
+            };
+            self.drift_ppm = (rate_offset * 1_000_000.0) as f32;
+            1.0 + rate_offset
         };
-        let read_rate = 1.0 + rate_offset;
-        self.drift_ppm = (rate_offset * 1_000_000.0) as f32;
 
         let mut hit_underrun = false;
         for frame in out.as_chunks_mut::<2>().0 {
