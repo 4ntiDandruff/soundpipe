@@ -4,18 +4,22 @@
 :root {
   color-scheme: dark;
   --bg: #000000;
-  --bg-bar: #0d0f14;
-  --bg-card: #15171e;
-  --bg-elevate: #21242e;
-  --bg-elevate-hi: #2d313e;
-  --bg-menu: #262a36;
+  --bg-bar: #0a0c10;
+  --bg-card: #14171f;
+  --bg-elevate: #1f232e;
+  --bg-elevate-hi: #2b303f;
+  --bg-menu: #242936;
   --fg: #f5f5f7;
   --fg-2: #a1a1a6;
-  --fg-3: #98989f;
+  --fg-3: #8e929e;
   --btn-bg: #f5f5f7;
-  --btn-ink: #000000;
-  --accent: #38bdf8;
-  --meter-bg: #11131a;
+  --btn-ink: #0a0c10;
+  --power-idle: #1c202b;
+  --power-ring: #14171f;
+  --power-active: #16a34a;
+  --power-active-ring: #112a1e;
+  --power-active-ink: #ffffff;
+  --meter-bg: #1c202b;
   --meter-good: #22c55e;
   --meter-warm: #f59e0b;
   --meter-peak: #ef4444;
@@ -29,19 +33,23 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff;
-  --bg-bar: #f4f6f9;
-  --bg-card: #eaeef3;
-  --bg-elevate: #dce2ea;
-  --bg-elevate-hi: #cdd6e2;
-  --bg-menu: #d4dce6;
-  --fg: #111318;
-  --fg-2: #475061;
-  --fg-3: #5a6475;
-  --btn-bg: #111318;
+  --bg: #f8fafc;
+  --bg-bar: #f1f5f9;
+  --bg-card: #eaeff5;
+  --bg-elevate: #dde4ee;
+  --bg-elevate-hi: #ced8e5;
+  --bg-menu: #e2e8f0;
+  --fg: #0f172a;
+  --fg-2: #475569;
+  --fg-3: #64748b;
+  --btn-bg: #0f172a;
   --btn-ink: #ffffff;
-  --accent: #0284c7;
-  --meter-bg: #cdd6e2;
+  --power-idle: #e2e8f0;
+  --power-ring: #eaeff5;
+  --power-active: #16a34a;
+  --power-active-ring: #dcfce7;
+  --power-active-ink: #ffffff;
+  --meter-bg: #d4dde9;
   --meter-good: #16a34a;
   --meter-warm: #d97706;
   --meter-peak: #dc2626;
@@ -65,7 +73,11 @@
   --color-fg3: var(--fg-3);
   --color-ctaBg: var(--btn-bg);
   --color-ctaInk: var(--btn-ink);
-  --color-accent: var(--accent);
+  --color-powerIdle: var(--power-idle);
+  --color-powerRing: var(--power-ring);
+  --color-powerActive: var(--power-active);
+  --color-powerActiveRing: var(--power-active-ring);
+  --color-powerActiveInk: var(--power-active-ink);
   --color-goodBg: var(--good-bg);
   --color-goodInk: var(--good-ink);
   --color-warnBg: var(--warn-bg);
@@ -92,8 +104,8 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -102,17 +114,28 @@ body {
 
 ::-webkit-scrollbar-thumb {
   background: var(--bg-elevate-hi);
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 @keyframes sp-dialog-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    transform: translateY(10px) scale(0.97);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sp-hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -125,7 +148,7 @@ dialog {
 }
 
 dialog[open] {
-  animation: sp-dialog-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sp-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 dialog::backdrop {
@@ -140,24 +163,61 @@ input:focus-visible {
 
 .sp-btn {
   transition-property: background-color, color, transform, opacity;
-  transition-duration: 150ms;
+  transition-duration: 160ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sp-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
+}
+
+.sp-power-btn {
+  transition-property: background-color, color, transform;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-power-btn:hover:not(:disabled) {
+  transform: scale(1.03);
+}
+
+.sp-power-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.sp-audio-ring {
+  transition-property: transform, background-color, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sp-seg-thumb {
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sp-switch-thumb {
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
+  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
 }
 
 .sp-chevron {
-  transition: transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-hero-copy {
+  animation: sp-hero-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sp-meter-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--meter-bg);
+  overflow: hidden;
+}
+
+.sp-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 75ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
 }
 
 input[type="range"].sp-slider {
@@ -170,44 +230,34 @@ input[type="range"].sp-slider {
 }
 
 input[type="range"].sp-slider::-webkit-slider-runnable-track {
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 999px;
   background: var(--bg-elevate-hi);
 }
 
 input[type="range"].sp-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
   background: var(--fg);
   margin-top: -6px;
   transition: transform 140ms ease-out;
 }
 
 input[type="range"].sp-slider:active::-webkit-slider-thumb {
-  transform: scale(1.12);
-}
-
-.sp-meter-track {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--meter-bg);
-  overflow: hidden;
-}
-
-.sp-meter-fill {
-  height: 100%;
-  border-radius: 4px;
-  transition: width 75ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+  transform: scale(1.15);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sp-btn,
+  .sp-power-btn,
+  .sp-audio-ring,
   .sp-seg-thumb,
   .sp-switch-thumb,
   .sp-chevron,
+  .sp-hero-copy,
   .sp-meter-fill,
   dialog[open] {
     animation: none !important;

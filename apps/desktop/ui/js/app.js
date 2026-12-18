@@ -7,6 +7,7 @@ function soundpipeApp() {
     theme: "dark",
     lang: "en",
     openDropdown: null,
+    selectedPeerId: null,
     testPlaying: false,
     testTimer: null,
     lanBufferOptions: [10, 15, 20, 30],
@@ -68,24 +69,60 @@ function soundpipeApp() {
       return dict[key] || window.SOUNDPIPE_I18N.en[key] || key;
     },
 
-    toggleDropdown(name) {
-      this.openDropdown = this.openDropdown === name ? null : name;
-      if (this.openDropdown === "sink") {
-        this.loadSinks();
+    isActive() {
+      return this.role === "sender"
+        ? Boolean(this.connectedPeerId)
+        : Boolean(this.receiverRunning);
+    },
+
+    heroTitle() {
+      return this.role === "sender"
+        ? this.t("you_are_sender")
+        : this.t("you_are_receiver");
+    },
+
+    heroSubtitle() {
+      if (this.role === "sender") {
+        const peer = this.activeOrSelectedPeer();
+        if (this.connectedPeerId && peer) {
+          const modeTxt = this.selectedMode === "lan_pcm" ? this.t("mode_lan") : this.t("mode_wan");
+          return this.t("sender_streaming_to") + " " + peer.name + " · " + modeTxt;
+        }
+        if (peer) {
+          return this.t("sender_ready_for") + " " + peer.name;
+        }
+        return this.t("sender_need_pair");
       }
+      if (this.receiverRunning) {
+        const count = (this.telemetry.senders || []).length;
+        const sinkName = this.selectedSinkShortLabel();
+        if (count > 0) {
+          return this.t("receiver_listening_on") + " " + sinkName + " · " + count + " " + this.t("senders_connected_suffix");
+        }
+        return this.t("receiver_listening_on") + " " + sinkName;
+      }
+      return this.t("receiver_stopped");
     },
 
-    closeDropdowns() {
-      this.openDropdown = null;
+    activeOrSelectedPeer() {
+      const id = this.connectedPeerId || this.selectedPeerId;
+      if (id) {
+        const found = this.peers.find((p) => p.peer_id === id);
+        if (found) return found;
+      }
+      return this.peers.length > 0 ? this.peers[0] : null;
     },
 
-    selectedSinkLabel() {
+    selectedPeerLabel() {
+      const p = this.activeOrSelectedPeer();
+      return p ? p.name : this.t("select_receiver");
+    },
+
+    selectedSinkShortLabel() {
       const target = this.config.output_sink || "";
       if (!target) {
         const def = this.sinks.find((s) => s.is_default);
-        return def
-          ? this.t("default_system_sink") + " (" + def.description + ")"
-          : this.t("default_system_sink");
+        return def ? def.description : this.t("default_system_sink");
       }
       const match = this.sinks.find((s) => s.name === target);
       return match ? match.description : target;
@@ -102,6 +139,66 @@ function soundpipeApp() {
         parts.push(this.t("sink_tag_default"));
       }
       return parts.join(" · ");
+    },
+
+    audioSignalActive() {
+      const peak = Math.max(
+        Number(this.telemetry.mixer_peak_l_db || -120),
+        Number(this.telemetry.mixer_peak_r_db || -120)
+      );
+      return peak > -55;
+    },
+
+    audioRingScale() {
+      if (!this.isActive()) return 1.0;
+      const peak = Math.max(
+        Number(this.telemetry.mixer_peak_l_db || -120),
+        Number(this.telemetry.mixer_peak_r_db || -120)
+      );
+      if (!Number.isFinite(peak) || peak <= -55) return 1.0;
+      const norm = Math.min(1, Math.max(0, (peak + 55) / 55));
+      return (1.0 + norm * 0.14).toFixed(3);
+    },
+
+    toggleDropdown(name) {
+      this.openDropdown = this.openDropdown === name ? null : name;
+      if (this.openDropdown === "sink") {
+        this.loadSinks();
+      }
+    },
+
+    closeDropdowns() {
+      this.openDropdown = null;
+    },
+
+    async onPowerButtonClick() {
+      if (this.busy) return;
+      this.closeDropdowns();
+      if (this.role === "receiver") {
+        await this.toggleReceiver();
+        return;
+      }
+      if (this.connectedPeerId) {
+        await this.disconnect();
+        return;
+      }
+      const target = this.activeOrSelectedPeer();
+      if (target) {
+        await this.connectPeer(target.peer_id);
+      } else if (this.discovered.length > 0) {
+        const srv = this.discovered[0];
+        this.openPairDialog(srv.addr + ":" + srv.control_port);
+      } else {
+        this.openPairDialog("");
+      }
+    },
+
+    async selectPeer(peerId) {
+      this.selectedPeerId = peerId;
+      this.closeDropdowns();
+      if (this.connectedPeerId && this.connectedPeerId !== peerId) {
+        await this.connectPeer(peerId);
+      }
     },
 
     async selectOutputSink(sinkName) {
@@ -136,6 +233,18 @@ function soundpipeApp() {
     async toggleLockUnity() {
       this.config.lock_output_unity = !this.config.lock_output_unity;
       await this.saveConfig();
+    },
+
+    openSettingsDialog() {
+      this.closeDropdowns();
+      const dlg = document.getElementById("settings-dialog");
+      if (dlg) dlg.showModal();
+    },
+
+    closeSettingsDialog() {
+      this.closeDropdowns();
+      const dlg = document.getElementById("settings-dialog");
+      if (dlg && dlg.open) dlg.close();
     },
 
     async init() {
@@ -179,6 +288,11 @@ function soundpipeApp() {
       this.discovered = st.discovered || [];
       this.pairing = st.pairing || { active: false, pin: null, expires_in_secs: 0 };
       this.connectedPeerId = st.connected_peer_id || null;
+      if (this.connectedPeerId) {
+        this.selectedPeerId = this.connectedPeerId;
+      } else if (!this.selectedPeerId && this.peers.length > 0) {
+        this.selectedPeerId = this.peers[0].peer_id;
+      }
       this.receiverRunning = Boolean(st.receiver_running);
       if (st.telemetry) {
         this.telemetry = st.telemetry;
@@ -350,6 +464,7 @@ function soundpipeApp() {
 
     openPairDialog(prefillAddr) {
       this.closeDropdowns();
+      this.closeSettingsDialog();
       this.pairAddr = prefillAddr || "";
       this.pairPin = "";
       this.pairError = "";
@@ -376,6 +491,7 @@ function soundpipeApp() {
           pin: this.pairPin.trim()
         });
         if (resp && resp.type === "paired") {
+          this.selectedPeerId = resp.peer.peer_id;
           this.closePairDialog();
           await this.refreshState();
           this.showNotice(resp.peer.name);
@@ -432,6 +548,9 @@ function soundpipeApp() {
     async revokePeer(peer) {
       const resp = await this.invokeIpc({ cmd: "revoke_peer", peer_id: peer.peer_id });
       if (resp && resp.type === "ok") {
+        if (this.selectedPeerId === peer.peer_id) {
+          this.selectedPeerId = null;
+        }
         this.undoPeer = peer;
         if (this.undoTimer) clearTimeout(this.undoTimer);
         this.undoTimer = setTimeout(() => {
@@ -452,28 +571,16 @@ function soundpipeApp() {
 
     async runGainGuardFix(alert) {
       if (alert.kind === "double_dsp_detected") {
-        const resp = await this.invokeIpc({
-          cmd: "run_gain_guard_fix",
-          action: "bypass_easyeffects"
-        });
+        const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "bypass_easyeffects" });
         if (resp && resp.message) this.showNotice(resp.message);
       } else if (alert.kind === "output_volume_low") {
-        const resp = await this.invokeIpc({
-          cmd: "run_gain_guard_fix",
-          action: "lock_unity"
-        });
+        const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "lock_unity" });
         if (resp && resp.message) this.showNotice(resp.message);
       } else if (alert.kind === "client_volume_low_or_muted") {
-        const resp = await this.invokeIpc({
-          cmd: "run_gain_guard_fix",
-          action: "unmute_sender"
-        });
+        const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "unmute_sender" });
         if (resp && resp.message) this.showNotice(resp.message);
       } else if (alert.kind === "bluetooth_suboptimal_codec") {
-        const resp = await this.invokeIpc({
-          cmd: "switch_bt_sbc_xq",
-          device_name: alert.device_name
-        });
+        const resp = await this.invokeIpc({ cmd: "switch_bt_sbc_xq", device_name: alert.device_name });
         if (resp && resp.message) this.showNotice(resp.message);
       }
       await this.refreshState();

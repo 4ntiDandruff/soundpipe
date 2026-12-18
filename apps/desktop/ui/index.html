@@ -9,523 +9,291 @@
   <script src="js/app.js" defer></script>
   <script src="vendor/alpine.min.js" defer></script>
 </head>
-<body class="bg-canvas text-fg min-h-screen select-none" x-data="soundpipeApp()" x-init="init()" @keydown.escape.window="closeDropdowns()">
+<body class="bg-canvas text-fg min-h-screen flex flex-col select-none" x-data="soundpipeApp()" x-init="init()" @keydown.escape.window="closeDropdowns()">
 
-  <header class="sticky top-0 z-40 bg-bar">
-    <div class="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-2.5 min-w-[140px]">
+  <!-- Minimal Calm Top Bar -->
+  <header class="w-full">
+    <div class="max-w-xl mx-auto px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
         <svg class="w-5 h-5 fill-current text-fg shrink-0" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
           <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
         </svg>
-        <span class="text-[16px] font-semibold tracking-tight text-fg" x-text="t('app_name')"></span>
+        <span class="text-[15px] font-semibold tracking-tight text-fg" x-text="t('app_name')"></span>
       </div>
 
-      <nav class="relative grid grid-cols-2 w-60 p-1 rounded-[12px] bg-tile" aria-label="Role">
-        <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[8px] bg-ctaBg"
-             :style="{ transform: role === 'receiver' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
-        <button type="button" @click="setRole('sender')"
-                class="relative z-10 min-h-11 rounded-[8px] text-[14px] font-medium leading-none transition-colors"
-                :class="role === 'sender' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'"
-                x-text="t('role_sender')"></button>
-        <button type="button" @click="setRole('receiver')"
-                class="relative z-10 min-h-11 rounded-[8px] text-[14px] font-medium leading-none transition-colors"
-                :class="role === 'receiver' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'"
-                x-text="t('role_receiver')"></button>
-      </nav>
-
-      <div class="flex items-center justify-end gap-2 min-w-[140px]">
+      <div class="flex items-center gap-2">
         <button type="button" @click="toggleLang()"
-                class="sp-btn min-h-11 min-w-11 px-3 rounded-[12px] bg-tile text-fg text-xs font-semibold uppercase tracking-wider hover:bg-elevate"
+                class="sp-btn min-h-11 min-w-11 px-3 rounded-[12px] bg-tile text-fg2 hover:bg-elevate hover:text-fg text-xs font-semibold uppercase tracking-wider"
                 x-text="lang.toUpperCase()"></button>
         <button type="button" @click="toggleTheme()" :aria-label="theme === 'dark' ? t('theme_light') : t('theme_dark')"
-                class="sp-btn inline-flex items-center gap-2 min-h-11 px-3.5 rounded-[12px] bg-tile text-fg2 text-xs font-medium hover:bg-elevate hover:text-fg">
-          <svg x-show="theme === 'dark'" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                class="sp-btn min-h-11 min-w-11 flex items-center justify-center rounded-[12px] bg-tile text-fg2 hover:bg-elevate hover:text-fg">
+          <svg x-show="theme === 'dark'" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 2.25a.75.75 0 0 1 .75.75v2.25a.75.75 0 0 1-1.5 0V3a.75.75 0 0 1 .75-.75ZM7.5 12a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0Zm11.394-5.834a.75.75 0 0 0-1.06-1.06l-1.591 1.59a.75.75 0 1 0 1.06 1.061l1.591-1.59ZM21.75 12a.75.75 0 0 1-.75.75h-2.25a.75.75 0 0 1 0-1.5H21a.75.75 0 0 1 .75.75Zm-3.916 6.894a.75.75 0 0 0 1.06-1.06l-1.59-1.591a.75.75 0 1 0-1.061 1.06l1.59 1.591ZM12 18a.75.75 0 0 1 .75.75V21a.75.75 0 0 1-1.5 0v-2.25A.75.75 0 0 1 12 18Zm-4.243-.697a.75.75 0 0 0-1.06-1.06l-1.591 1.59a.75.75 0 0 0 1.06 1.061l1.591-1.59ZM6 12a.75.75 0 0 1-.75.75H3a.75.75 0 0 1 0-1.5h2.25A.75.75 0 0 1 6 12ZM6.697 7.757a.75.75 0 0 0 1.06-1.06l-1.59-1.591a.75.75 0 0 0-1.061 1.06l1.59 1.591Z"/>
           </svg>
-          <svg x-show="theme === 'light'" x-cloak class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <svg x-show="theme === 'light'" x-cloak class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
             <path fill-rule="evenodd" clip-rule="evenodd" d="M9.528 1.718a.75.75 0 0 1 .162.819A8.97 8.97 0 0 0 9 6a9 9 0 0 0 9 9 8.97 8.97 0 0 0 3.463-.69.75.75 0 0 1 .981.98 10.503 10.503 0 0 1-9.694 6.46c-5.799 0-10.5-4.7-10.5-10.5 0-4.368 2.667-8.112 6.46-9.694a.75.75 0 0 1 .818.162Z"/>
           </svg>
-          <span x-text="theme === 'dark' ? t('theme_light') : t('theme_dark')"></span>
+        </button>
+        <button type="button" @click="openSettingsDialog()" :aria-label="t('settings')"
+                class="sp-btn min-h-11 min-w-11 flex items-center justify-center rounded-[12px] bg-tile text-fg2 hover:bg-elevate hover:text-fg">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M11.078 2.25c-.917 0-1.699.663-1.85 1.567L9.05 4.889c-.02.12-.115.26-.297.348a7.493 7.493 0 0 0-.986.57c-.166.115-.334.126-.45.083L6.3 5.508a1.875 1.875 0 0 0-2.282.819l-.922 1.597a1.875 1.875 0 0 0 .432 2.385l.84.692c.095.078.17.229.154.43a7.598 7.598 0 0 0 0 1.139c.015.2-.059.352-.153.43l-.841.692a1.875 1.875 0 0 0-.432 2.385l.922 1.597a1.875 1.875 0 0 0 2.282.818l1.019-.382c.115-.043.283-.031.45.082.312.214.641.405.985.57.182.088.277.228.297.35l.178 1.071c.151.904.933 1.567 1.85 1.567h1.844c.916 0 1.699-.663 1.85-1.567l.178-1.072c.02-.12.114-.26.297-.349.344-.165.673-.356.985-.57.167-.114.335-.125.45-.082l1.02.382a1.875 1.875 0 0 0 2.28-.819l.923-1.597a1.875 1.875 0 0 0-.432-2.385l-.84-.692c-.095-.078-.17-.229-.154-.43a7.614 7.614 0 0 0 0-1.139c-.016-.2.059-.352.153-.43l.84-.692c.708-.582.891-1.59.433-2.385l-.922-1.597a1.875 1.875 0 0 0-2.282-.818l-1.02.382c-.114.043-.282.031-.449-.083a7.49 7.49 0 0 0-.985-.57c-.183-.087-.277-.227-.297-.348l-.179-1.072a1.875 1.875 0 0 0-1.85-1.567h-1.843ZM12 15.75a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5Z"/>
+          </svg>
         </button>
       </div>
     </div>
   </header>
 
-  <main class="max-w-5xl mx-auto px-5 py-5 space-y-4">
+  <!-- Centered Hero Stage -->
+  <main class="flex-1 w-full max-w-xl mx-auto px-6 pb-8 pt-2 flex flex-col items-center justify-between gap-6">
 
-    <div x-show="daemonStatus !== 'connected'" x-cloak
-         x-transition:enter="transition-[opacity,transform] duration-150 ease-out"
-         x-transition:enter-start="opacity-0 -translate-y-1"
-         x-transition:enter-end="opacity-100 translate-y-0"
-         class="p-4 rounded-[16px] bg-badBg text-badInk text-[14px] font-medium"
-         x-text="t('daemon_reconnecting')"></div>
-
-    <template x-for="alert in telemetry.alerts" :key="alert.kind">
-      <section class="p-4 rounded-[20px] bg-warnBg text-warnInk flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div class="space-y-0.5 max-w-[60ch]">
-          <h2 class="text-[14px] font-semibold" x-text="alertTitle(alert)"></h2>
-          <p class="text-xs leading-relaxed text-pretty" x-text="alertDesc(alert)"></p>
+    <!-- Optional Alerts (Invisible when healthy) -->
+    <div x-show="daemonStatus !== 'connected' || telemetry.alerts.length > 0" x-cloak class="w-full space-y-2">
+      <div x-show="daemonStatus !== 'connected'"
+           class="p-3.5 rounded-[14px] bg-badBg text-badInk text-[13px] font-medium text-center"
+           x-text="t('daemon_reconnecting')"></div>
+      <template x-for="alert in telemetry.alerts" :key="alert.kind">
+        <div class="p-3.5 rounded-[16px] bg-warnBg text-warnInk flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-[13px] font-semibold truncate" x-text="alertTitle(alert)"></div>
+            <div class="text-xs opacity-90 text-pretty" x-text="alertDesc(alert)"></div>
+          </div>
+          <button type="button" @click="runGainGuardFix(alert)"
+                  class="sp-btn min-h-11 px-4 rounded-[10px] bg-ctaBg text-ctaInk text-xs font-semibold shrink-0"
+                  x-text="alertActionLabel(alert)"></button>
         </div>
-        <button type="button" @click="runGainGuardFix(alert)"
-                class="sp-btn min-h-11 px-4 rounded-[12px] bg-ctaBg text-ctaInk text-[13px] font-semibold shrink-0 hover:opacity-90"
-                x-text="alertActionLabel(alert)"></button>
-      </section>
-    </template>
-
-    <!-- SENDER VIEW (Balanced 7 / 5 Desktop Grid) -->
-    <div x-show="role === 'sender'"
-         x-transition:enter="transition-[opacity,transform] duration-200 ease-out"
-         x-transition:enter-start="opacity-0 translate-y-1.5"
-         x-transition:enter-end="opacity-100 translate-y-0"
-         class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-
-      <div class="lg:col-span-7 space-y-4">
-        <section class="p-5 rounded-[24px] bg-tile space-y-4">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('sender_eyebrow')"></p>
-              <h1 class="mt-1 text-[20px] font-semibold tracking-tight text-fg text-balance" x-text="t('sender_title')"></h1>
-              <p class="mt-1 text-[14px] text-fg2 text-pretty"
-                 x-text="telemetry.connected ? (t('sender_connected') + ' ' + (telemetry.active_peer_name || '')) : t('sender_idle')"></p>
-            </div>
-            <div x-show="connectedPeerId" x-cloak class="flex flex-wrap items-center gap-2">
-              <button type="button" @click="playTestTone()"
-                      class="sp-btn min-h-11 px-4 rounded-[12px] text-[13px] font-semibold"
-                      :class="testPlaying ? 'bg-goodBg text-goodInk' : 'bg-elevate text-fg hover:bg-elevateHi'"
-                      x-text="testPlaying ? t('test_playing') : t('test_audio')"></button>
-              <button type="button" @click="disconnect()"
-                      class="sp-btn min-h-11 px-4 rounded-[12px] bg-badBg text-badInk text-[13px] font-semibold hover:opacity-90"
-                      x-text="t('disconnect')"></button>
-            </div>
-          </div>
-
-          <div class="space-y-1.5">
-            <p class="text-xs font-medium text-fg3" x-text="t('transport_label')"></p>
-            <div class="relative grid grid-cols-2 p-1 rounded-[12px] bg-elevate">
-              <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[8px] bg-ctaBg"
-                   :style="{ transform: selectedMode === 'wan_opus' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
-              <button type="button" @click="selectTransportMode('lan_pcm')"
-                      class="relative z-10 min-h-11 px-3 rounded-[8px] text-[13px] font-medium leading-none transition-colors"
-                      :class="selectedMode === 'lan_pcm' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'"
-                      x-text="t('mode_lan_pcm')"></button>
-              <button type="button" @click="selectTransportMode('wan_opus')"
-                      class="relative z-10 min-h-11 px-3 rounded-[8px] text-[13px] font-medium leading-none transition-colors"
-                      :class="selectedMode === 'wan_opus' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'"
-                      x-text="t('mode_wan_opus')"></button>
-            </div>
-          </div>
-
-          <div class="p-4 rounded-[12px] bg-elevate space-y-3">
-            <div class="space-y-2">
-              <div class="flex items-center justify-between text-xs text-fg2">
-                <span class="font-medium">L</span>
-                <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_l_db)"></span>
-              </div>
-              <div class="sp-meter-track">
-                <div class="sp-meter-fill"
-                     :style="{ width: meterPct(telemetry.mixer_peak_l_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_l_db) }"></div>
-              </div>
-              <div class="flex items-center justify-between text-xs text-fg2">
-                <span class="font-medium">R</span>
-                <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_r_db)"></span>
-              </div>
-              <div class="sp-meter-track">
-                <div class="sp-meter-fill"
-                     :style="{ width: meterPct(telemetry.mixer_peak_r_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_r_db) }"></div>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-4 gap-3 pt-1 text-xs">
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_rms')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(telemetry.mixer_rms_l_db)"></span>
-              </div>
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_peak')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(Math.max(telemetry.mixer_peak_l_db, telemetry.mixer_peak_r_db))"></span>
-              </div>
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_latency')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="Math.round(telemetry.latency_ms) + ' ms'"></span>
-              </div>
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_clips')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="telemetry.clipped_samples"></span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="p-5 rounded-[24px] bg-tile space-y-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-[16px] font-semibold text-fg" x-text="t('paired_servers')"></h2>
-            <button type="button" @click="openPairDialog('')"
-                    class="sp-btn min-h-11 px-4 rounded-[12px] bg-ctaBg text-ctaInk text-[13px] font-semibold hover:opacity-90"
-                    x-text="t('add_manual')"></button>
-          </div>
-
-          <p x-show="peers.length === 0" class="text-[14px] text-fg2 leading-relaxed text-pretty" x-text="t('no_paired_servers')"></p>
-
-          <div class="space-y-2">
-            <template x-for="peer in peers" :key="peer.peer_id">
-              <div class="p-3 rounded-[12px] bg-elevate flex flex-wrap items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="text-[14px] font-semibold text-fg truncate" x-text="peer.name"></div>
-                  <div class="text-xs font-mono tabular-nums text-fg3" x-text="peer.last_addr + ':' + peer.control_port"></div>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <button type="button" @click="connectedPeerId === peer.peer_id ? disconnect() : connectPeer(peer.peer_id)"
-                          class="sp-btn min-h-11 px-4 rounded-[12px] text-[13px] font-semibold"
-                          :class="connectedPeerId === peer.peer_id ? 'bg-badBg text-badInk' : 'bg-ctaBg text-ctaInk'"
-                          x-text="connectedPeerId === peer.peer_id ? t('disconnect') : t('connect')"></button>
-                  <button type="button" @click="revokePeer(peer)"
-                          class="sp-btn min-h-11 px-3 rounded-[12px] bg-elevateHi text-fg2 text-xs font-medium hover:text-fg"
-                          x-text="t('revoke')"></button>
-                </div>
-              </div>
-            </template>
-          </div>
-        </section>
-      </div>
-
-      <div class="lg:col-span-5 space-y-4">
-        <section class="p-5 rounded-[24px] bg-tile space-y-3.5">
-          <h2 class="text-[16px] font-semibold text-fg" x-text="t('discovered_lan')"></h2>
-          <p x-show="discovered.length === 0" class="text-[14px] text-fg2 leading-relaxed text-pretty" x-text="t('no_discovered')"></p>
-          <div class="space-y-2">
-            <template x-for="srv in discovered" :key="srv.addr + ':' + srv.control_port">
-              <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="text-[14px] font-semibold text-fg truncate" x-text="srv.name"></div>
-                  <div class="text-xs font-mono tabular-nums text-fg3" x-text="srv.addr + ':' + srv.control_port"></div>
-                </div>
-                <button type="button" @click="openPairDialog(srv.addr + ':' + srv.control_port)"
-                        class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevateHi text-fg text-[13px] font-medium hover:bg-ctaBg hover:text-ctaInk shrink-0"
-                        x-text="t('pair_btn')"></button>
-              </div>
-            </template>
-          </div>
-        </section>
-
-        <section class="p-5 rounded-[24px] bg-tile space-y-4">
-          <h2 class="text-[16px] font-semibold text-fg" x-text="t('sender_prefs')"></h2>
-
-          <button type="button" role="switch" :aria-checked="config.auto_set_default_sink"
-                  @click="toggleAutoDefaultSink()"
-                  class="sp-btn w-full min-h-11 px-3.5 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-3 text-left">
-            <span class="text-[14px] text-fg2" x-text="t('auto_default_sink')"></span>
-            <span class="relative inline-flex items-center w-11 h-6 rounded-full shrink-0 transition-colors"
-                  :class="config.auto_set_default_sink ? 'bg-ctaBg' : 'bg-elevateHi'">
-              <span class="sp-switch-thumb w-4 h-4 rounded-full"
-                    :class="config.auto_set_default_sink ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
-            </span>
-          </button>
-
-          <div class="grid grid-cols-3 gap-2.5">
-            <!-- Custom Dropdown: LAN Buffer -->
-            <div class="relative space-y-1" @click.outside="if (openDropdown === 'lan') openDropdown = null">
-              <span class="text-xs text-fg3 block" x-text="t('lan_buffer')"></span>
-              <button type="button" @click="toggleDropdown('lan')"
-                      class="sp-btn w-full min-h-11 px-3 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-1 text-[13px] font-mono tabular-nums text-fg">
-                <span x-text="config.lan_buffer_ms + ' ms'"></span>
-                <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'lan' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
-                </svg>
-              </button>
-              <div x-show="openDropdown === 'lan'" x-cloak
-                   x-transition:enter="transition-[opacity,transform] duration-150 ease-out"
-                   x-transition:enter-start="opacity-0 -translate-y-1 scale-[0.98]"
-                   x-transition:enter-end="opacity-100 translate-y-0 scale-100"
-                   x-transition:leave="transition-[opacity,transform] duration-100 ease-in"
-                   x-transition:leave-start="opacity-100 translate-y-0 scale-100"
-                   x-transition:leave-end="opacity-0 -translate-y-1 scale-[0.98]"
-                   class="absolute left-0 right-0 mt-1.5 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
-                <template x-for="ms in lanBufferOptions" :key="ms">
-                  <button type="button" @click="selectLanBuffer(ms)"
-                          class="w-full min-h-11 px-2.5 rounded-[8px] flex items-center justify-between text-[13px] font-mono tabular-nums transition-colors"
-                          :class="config.lan_buffer_ms === ms ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'">
-                    <span x-text="ms + ' ms'"></span>
-                  </button>
-                </template>
-              </div>
-            </div>
-
-            <!-- Custom Dropdown: WAN Buffer -->
-            <div class="relative space-y-1" @click.outside="if (openDropdown === 'wan') openDropdown = null">
-              <span class="text-xs text-fg3 block" x-text="t('wan_buffer')"></span>
-              <button type="button" @click="toggleDropdown('wan')"
-                      class="sp-btn w-full min-h-11 px-3 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-1 text-[13px] font-mono tabular-nums text-fg">
-                <span x-text="config.wan_buffer_ms + ' ms'"></span>
-                <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'wan' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
-                </svg>
-              </button>
-              <div x-show="openDropdown === 'wan'" x-cloak
-                   x-transition:enter="transition-[opacity,transform] duration-150 ease-out"
-                   x-transition:enter-start="opacity-0 -translate-y-1 scale-[0.98]"
-                   x-transition:enter-end="opacity-100 translate-y-0 scale-100"
-                   x-transition:leave="transition-[opacity,transform] duration-100 ease-in"
-                   x-transition:leave-start="opacity-100 translate-y-0 scale-100"
-                   x-transition:leave-end="opacity-0 -translate-y-1 scale-[0.98]"
-                   class="absolute left-0 right-0 mt-1.5 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
-                <template x-for="ms in wanBufferOptions" :key="ms">
-                  <button type="button" @click="selectWanBuffer(ms)"
-                          class="w-full min-h-11 px-2.5 rounded-[8px] flex items-center justify-between text-[13px] font-mono tabular-nums transition-colors"
-                          :class="config.wan_buffer_ms === ms ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'">
-                    <span x-text="ms + ' ms'"></span>
-                  </button>
-                </template>
-              </div>
-            </div>
-
-            <!-- Custom Dropdown: Opus Bitrate -->
-            <div class="relative space-y-1" @click.outside="if (openDropdown === 'bitrate') openDropdown = null">
-              <span class="text-xs text-fg3 block" x-text="t('opus_bitrate')"></span>
-              <button type="button" @click="toggleDropdown('bitrate')"
-                      class="sp-btn w-full min-h-11 px-3 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-1 text-[13px] font-mono tabular-nums text-fg">
-                <span x-text="config.wan_bitrate_kbps + 'k'"></span>
-                <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'bitrate' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
-                </svg>
-              </button>
-              <div x-show="openDropdown === 'bitrate'" x-cloak
-                   x-transition:enter="transition-[opacity,transform] duration-150 ease-out"
-                   x-transition:enter-start="opacity-0 -translate-y-1 scale-[0.98]"
-                   x-transition:enter-end="opacity-100 translate-y-0 scale-100"
-                   x-transition:leave="transition-[opacity,transform] duration-100 ease-in"
-                   x-transition:leave-start="opacity-100 translate-y-0 scale-100"
-                   x-transition:leave-end="opacity-0 -translate-y-1 scale-[0.98]"
-                   class="absolute left-0 right-0 mt-1.5 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
-                <template x-for="kbps in bitrateOptions" :key="kbps">
-                  <button type="button" @click="selectBitrate(kbps)"
-                          class="w-full min-h-11 px-2.5 rounded-[8px] flex items-center justify-between text-[13px] font-mono tabular-nums transition-colors"
-                          :class="config.wan_bitrate_kbps === kbps ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'">
-                    <span x-text="kbps + ' kbps'"></span>
-                  </button>
-                </template>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
+      </template>
     </div>
 
-    <!-- RECEIVER VIEW (Balanced 7 / 5 Desktop Grid) -->
-    <div x-show="role === 'receiver'" x-cloak
-         x-transition:enter="transition-[opacity,transform] duration-200 ease-out"
-         x-transition:enter-start="opacity-0 translate-y-1.5"
-         x-transition:enter-end="opacity-100 translate-y-0"
-         class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+    <!-- Dominant Role Switcher + Giant Identity Headline -->
+    <section class="w-full flex flex-col items-center text-center space-y-5">
+      <nav class="relative grid grid-cols-2 w-64 p-1 rounded-full bg-tile" aria-label="Role">
+        <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-ctaBg"
+             :style="{ transform: role === 'receiver' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
+        <button type="button" @click="setRole('sender')"
+                class="relative z-10 min-h-11 rounded-full text-[14px] font-medium leading-none transition-colors"
+                :class="role === 'sender' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'"
+                x-text="t('role_sender')"></button>
+        <button type="button" @click="setRole('receiver')"
+                class="relative z-10 min-h-11 rounded-full text-[14px] font-medium leading-none transition-colors"
+                :class="role === 'receiver' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'"
+                x-text="t('role_receiver')"></button>
+      </nav>
 
-      <div class="lg:col-span-7 space-y-4">
-        <section class="p-5 rounded-[24px] bg-tile space-y-4">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('receiver_eyebrow')"></p>
-              <h1 class="mt-1 text-[20px] font-semibold tracking-tight text-fg text-balance" x-text="t('receiver_title')"></h1>
-              <p class="mt-1 text-[14px] text-fg2"
-                 x-text="receiverRunning ? t('receiver_active') : t('receiver_stopped')"></p>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" @click="toggleReceiver()" :disabled="busy"
-                      class="sp-btn min-h-11 px-5 rounded-[12px] text-[13px] font-semibold"
-                      :class="receiverRunning ? 'bg-badBg text-badInk' : 'bg-ctaBg text-ctaInk'"
-                      x-text="receiverRunning ? t('stop_receiver') : t('start_receiver')"></button>
-              <button type="button" @click="playTestTone()"
-                      class="sp-btn min-h-11 px-4 rounded-[12px] text-[13px] font-medium"
-                      :class="testPlaying ? 'bg-goodBg text-goodInk' : 'bg-elevate text-fg hover:bg-elevateHi'"
-                      x-text="testPlaying ? t('test_playing') : t('test_speaker')"></button>
-              <button type="button" @click="startPinModal()" :disabled="!receiverRunning"
-                      class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[13px] font-medium hover:bg-elevateHi disabled:opacity-40"
-                      x-text="t('pair_new_device')"></button>
-            </div>
-          </div>
+      <div :key="role" class="sp-hero-copy space-y-1.5">
+        <h1 class="text-[32px] font-semibold tracking-tight leading-tight text-fg text-balance" x-text="heroTitle()"></h1>
+        <p class="text-[14px] text-fg2 text-pretty max-w-[44ch] mx-auto" x-text="heroSubtitle()"></p>
+      </div>
+    </section>
 
-          <div class="p-4 rounded-[12px] bg-elevate space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-fg2" x-text="t('master_output')"></span>
-              <span class="text-xs font-mono tabular-nums text-fg3" x-text="t('limiter_ceiling')"></span>
-            </div>
-
-            <div class="space-y-2">
-              <div class="flex items-center justify-between text-xs text-fg2">
-                <span class="font-medium">L</span>
-                <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_l_db)"></span>
-              </div>
-              <div class="sp-meter-track">
-                <div class="sp-meter-fill"
-                     :style="{ width: meterPct(telemetry.mixer_peak_l_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_l_db) }"></div>
-              </div>
-              <div class="flex items-center justify-between text-xs text-fg2">
-                <span class="font-medium">R</span>
-                <span class="font-mono tabular-nums" x-text="fmtDb(telemetry.mixer_peak_r_db)"></span>
-              </div>
-              <div class="sp-meter-track">
-                <div class="sp-meter-fill"
-                     :style="{ width: meterPct(telemetry.mixer_peak_r_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_r_db) }"></div>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-5 gap-2 pt-1 text-xs">
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_rms')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(telemetry.mixer_rms_l_db)"></span>
-              </div>
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_gr')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.limiter_gr_db).toFixed(2) + ' dB'"></span>
-              </div>
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_clips')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="telemetry.clipped_samples"></span>
-              </div>
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_jitter')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.jitter_ms).toFixed(1) + ' ms'"></span>
-              </div>
-              <div>
-                <span class="text-fg3 block" x-text="t('meter_loss')"></span>
-                <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.packet_loss_pct).toFixed(2) + '%'"></span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="p-5 rounded-[24px] bg-tile space-y-3.5">
-          <h2 class="text-[16px] font-semibold text-fg" x-text="t('active_senders')"></h2>
-          <p x-show="telemetry.senders.length === 0" class="text-[14px] text-fg2 leading-relaxed text-pretty" x-text="t('no_active_senders')"></p>
-
-          <div class="space-y-3">
-            <template x-for="s in telemetry.senders" :key="s.sender_id">
-              <div class="p-4 rounded-[12px] bg-elevate space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div class="text-[14px] font-semibold text-fg" x-text="s.name"></div>
-                    <div class="text-xs font-mono tabular-nums text-fg3"
-                         x-text="(s.mode === 'lan_pcm' ? 'PCM' : 'Opus') + ' · ' + Number(s.fill_ms).toFixed(1) + ' ms · ' + Number(s.drift_ppm).toFixed(1) + ' ppm'"></div>
-                  </div>
-                  <button type="button" @click="toggleSenderMute(s)"
-                          class="sp-btn min-h-11 px-4 rounded-[12px] text-xs font-semibold"
-                          :class="s.muted ? 'bg-badBg text-badInk' : 'bg-elevateHi text-fg'"
-                          x-text="s.muted ? t('unmute') : t('mute')"></button>
-                </div>
-
-                <div class="sp-meter-track">
-                  <div class="sp-meter-fill"
-                       :style="{ width: meterPct(Math.max(s.peak_l_db, s.peak_r_db)) + '%', backgroundColor: meterColor(Math.max(s.peak_l_db, s.peak_r_db)) }"></div>
-                </div>
-
-                <div class="flex items-center gap-4">
-                  <span class="text-xs text-fg3 w-10" x-text="t('trim')"></span>
-                  <input type="range" min="0" max="100" class="sp-slider flex-1"
-                         :value="s.trim_pct"
-                         @input="setSenderTrim(s.sender_id, $event.target.value)">
-                  <span class="text-xs font-mono tabular-nums text-fg w-12 text-right" x-text="s.trim_pct + '%'"></span>
-                </div>
-              </div>
-            </template>
-          </div>
-        </section>
+    <!-- Central Circular Start / Stop Button with Audio-Reactive Matte Ring -->
+    <section class="relative flex items-center justify-center my-1">
+      <div class="sp-audio-ring w-52 h-52 rounded-full flex items-center justify-center"
+           :class="isActive() ? 'bg-powerActiveRing' : 'bg-powerRing'"
+           :style="{ transform: 'scale(' + audioRingScale() + ')' }">
       </div>
 
-      <div class="lg:col-span-5 space-y-4">
-        <section class="p-5 rounded-[24px] bg-tile space-y-4">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-[16px] font-semibold text-fg" x-text="t('output_card_title')"></h2>
-            <button type="button" @click="loadSinks()"
-                    class="sp-btn min-h-11 px-3 rounded-[12px] bg-elevate text-fg2 text-xs font-medium hover:bg-elevateHi hover:text-fg"
-                    x-text="t('refresh_sinks')"></button>
+      <button type="button" @click="onPowerButtonClick()" :disabled="busy"
+              class="sp-power-btn absolute w-40 h-40 rounded-full flex flex-col items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              :class="isActive() ? 'bg-powerActive text-powerActiveInk' : 'bg-powerIdle text-fg hover:bg-elevateHi'">
+        <!-- Play / Power Icon when Stopped -->
+        <svg x-show="!isActive()" class="w-10 h-10 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.25a.75.75 0 0 1 .75.75v9a.75.75 0 0 1-1.5 0V3a.75.75 0 0 1 .75-.75ZM6.166 5.106a.75.75 0 0 1 0 1.06 8.25 8.25 0 1 0 11.668 0 .75.75 0 1 1 1.06-1.06c3.808 3.807 3.808 9.98 0 13.788-3.807 3.808-9.98 3.808-13.788 0-3.808-3.807-3.808-9.98 0-13.788a.75.75 0 0 1 1.06 0Z"/>
+        </svg>
+        <!-- Stop Square Icon when Active -->
+        <svg x-show="isActive()" x-cloak class="w-9 h-9 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M4.5 7.5a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9Z"/>
+        </svg>
+        <span class="text-[15px] font-semibold tracking-tight" x-text="isActive() ? t('btn_stop') : t('btn_start')"></span>
+      </button>
+    </section>
+
+    <!-- Simplified Audio Signal Bar + Essential Controls -->
+    <section class="w-full space-y-3">
+
+      <!-- Clean Minimal Stereo Signal Strip -->
+      <div class="p-4 rounded-[20px] bg-tile space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-fg2" x-text="t('signal_audio')"></span>
+          <span class="text-fg3 font-medium"
+                x-text="audioSignalActive() ? t('signal_active') : t('signal_quiet')"></span>
+        </div>
+        <div class="grid grid-cols-2 gap-3 items-center">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-fg3 font-medium w-3">L</span>
+            <div class="sp-meter-track flex-1">
+              <div class="sp-meter-fill"
+                   :style="{ width: meterPct(telemetry.mixer_peak_l_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_l_db) }"></div>
+            </div>
           </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-fg3 font-medium w-3">R</span>
+            <div class="sp-meter-track flex-1">
+              <div class="sp-meter-fill"
+                   :style="{ width: meterPct(telemetry.mixer_peak_r_db) + '%', backgroundColor: meterColor(telemetry.mixer_peak_r_db) }"></div>
+            </div>
+          </div>
+        </div>
+      </div>
 
-          <!-- Custom Solid Matte Output Device Dropdown -->
-          <div class="relative space-y-1.5" @click.outside="if (openDropdown === 'sink') openDropdown = null">
-            <span class="text-xs text-fg3 block" x-text="t('output_sink')"></span>
-            <button type="button" role="combobox" :aria-expanded="openDropdown === 'sink'"
-                    @click="toggleDropdown('sink')"
-                    class="sp-btn w-full min-h-11 px-3.5 py-2.5 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-3 text-left">
-              <span class="text-[14px] text-fg truncate" x-text="selectedSinkLabel()"></span>
-              <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'sink' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
-                <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
-              </svg>
-            </button>
+      <!-- SENDER Essential Controls -->
+      <div x-show="role === 'sender'" class="space-y-3">
+        <!-- Custom Receiver Selector Dropdown -->
+        <div class="relative" @click.outside="if (openDropdown === 'peer') openDropdown = null">
+          <button type="button" role="combobox" :aria-expanded="openDropdown === 'peer'"
+                  @click="toggleDropdown('peer')"
+                  class="sp-btn w-full min-h-12 px-4 py-2.5 rounded-[16px] bg-tile hover:bg-elevate flex items-center justify-between gap-3 text-left">
+            <div class="min-w-0">
+              <div class="text-xs text-fg3" x-text="t('target_receiver')"></div>
+              <div class="text-[14px] font-semibold text-fg truncate" x-text="selectedPeerLabel()"></div>
+            </div>
+            <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'peer' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
+            </svg>
+          </button>
 
-            <div x-show="openDropdown === 'sink'" x-cloak role="listbox"
-                 x-transition:enter="transition-[opacity,transform] duration-150 ease-out"
-                 x-transition:enter-start="opacity-0 -translate-y-1.5 scale-[0.98]"
-                 x-transition:enter-end="opacity-100 translate-y-0 scale-100"
-                 x-transition:leave="transition-[opacity,transform] duration-120 ease-in"
-                 x-transition:leave-start="opacity-100 translate-y-0 scale-100"
-                 x-transition:leave-end="opacity-0 -translate-y-1.5 scale-[0.98]"
-                 class="absolute left-0 right-0 mt-1.5 z-50 max-h-64 overflow-y-auto p-1.5 rounded-[12px] bg-menu space-y-1">
-              <button type="button" role="option" @click="selectOutputSink(null)"
-                      class="w-full min-h-11 px-3 py-2 rounded-[8px] flex items-center justify-between gap-2 text-left transition-colors"
-                      :class="!config.output_sink ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
-                <span class="text-[13px] font-medium truncate" x-text="t('default_system_sink')"></span>
-                <svg x-show="!config.output_sink" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+          <div x-show="openDropdown === 'peer'" x-cloak role="listbox"
+               x-transition:enter="transition-[opacity,transform] duration-150 ease-out"
+               x-transition:enter-start="opacity-0 translate-y-1.5 scale-[0.98]"
+               x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+               x-transition:leave="transition-[opacity,transform] duration-120 ease-in"
+               x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+               x-transition:leave-end="opacity-0 translate-y-1.5 scale-[0.98]"
+               class="absolute bottom-full left-0 right-0 mb-2 z-50 max-h-60 overflow-y-auto p-1.5 rounded-[16px] bg-menu space-y-1">
+            <template x-for="peer in peers" :key="peer.peer_id">
+              <button type="button" role="option" @click="selectPeer(peer.peer_id)"
+                      class="w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left transition-colors"
+                      :class="(activeOrSelectedPeer() && activeOrSelectedPeer().peer_id === peer.peer_id) ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
+                <div class="min-w-0">
+                  <div class="text-[13px] font-semibold truncate" x-text="peer.name"></div>
+                  <div class="text-xs font-mono opacity-75 truncate" x-text="peer.last_addr + ':' + peer.control_port"></div>
+                </div>
+                <svg x-show="activeOrSelectedPeer() && activeOrSelectedPeer().peer_id === peer.peer_id" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
                   <path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>
                 </svg>
               </button>
+            </template>
 
-              <template x-for="sink in sinks" :key="sink.name">
-                <button type="button" role="option" @click="selectOutputSink(sink.name)"
-                        class="w-full min-h-11 px-3 py-2 rounded-[8px] flex items-center justify-between gap-2 text-left transition-colors"
-                        :class="config.output_sink === sink.name ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
-                  <div class="min-w-0">
-                    <div class="text-[13px] font-medium truncate" x-text="sink.description"></div>
-                    <div x-show="sinkMetaTag(sink)" class="text-xs opacity-75 truncate" x-text="sinkMetaTag(sink)"></div>
-                  </div>
-                  <svg x-show="config.output_sink === sink.name" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
-                    <path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>
-                  </svg>
-                </button>
-              </template>
-            </div>
+            <template x-for="srv in discovered" :key="'d-' + srv.addr + ':' + srv.control_port">
+              <button type="button" role="option" @click="openPairDialog(srv.addr + ':' + srv.control_port)"
+                      class="w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left text-fg hover:bg-elevateHi transition-colors">
+                <div class="min-w-0">
+                  <div class="text-[13px] font-medium truncate" x-text="srv.name"></div>
+                  <div class="text-xs font-mono text-fg3 truncate" x-text="t('sink_tag_lan') + ' · ' + srv.addr"></div>
+                </div>
+                <span class="text-xs font-semibold text-fg2 shrink-0" x-text="t('pair_btn')"></span>
+              </button>
+            </template>
+
+            <button type="button" @click="openPairDialog('')"
+                    class="w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center gap-2 text-[13px] font-medium text-fg2 hover:bg-elevateHi hover:text-fg transition-colors">
+              <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/>
+              </svg>
+              <span x-text="t('add_new_receiver')"></span>
+            </button>
           </div>
+        </div>
 
-          <button type="button" role="switch" :aria-checked="config.lock_output_unity"
-                  @click="toggleLockUnity()"
-                  class="sp-btn w-full min-h-11 px-3.5 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-3 text-left">
-            <span class="text-[14px] text-fg2" x-text="t('lock_unity')"></span>
-            <span class="relative inline-flex items-center w-11 h-6 rounded-full shrink-0 transition-colors"
-                  :class="config.lock_output_unity ? 'bg-ctaBg' : 'bg-elevateHi'">
-              <span class="sp-switch-thumb w-4 h-4 rounded-full"
-                    :class="config.lock_output_unity ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
-            </span>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+          <div class="sm:col-span-8 relative grid grid-cols-2 p-1 rounded-[14px] bg-tile">
+            <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[10px] bg-elevateHi"
+                 :style="{ transform: selectedMode === 'wan_opus' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
+            <button type="button" @click="selectTransportMode('lan_pcm')"
+                    class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-medium leading-none transition-colors"
+                    :class="selectedMode === 'lan_pcm' ? 'text-fg' : 'text-fg3 hover:text-fg2'"
+                    x-text="t('mode_lan')"></button>
+            <button type="button" @click="selectTransportMode('wan_opus')"
+                    class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-medium leading-none transition-colors"
+                    :class="selectedMode === 'wan_opus' ? 'text-fg' : 'text-fg3 hover:text-fg2'"
+                    x-text="t('mode_wan')"></button>
+          </div>
+          <button type="button" @click="playTestTone()" :disabled="!connectedPeerId"
+                  class="sm:col-span-4 sp-btn min-h-[52px] px-4 rounded-[14px] text-[13px] font-semibold disabled:opacity-40"
+                  :class="testPlaying ? 'bg-goodBg text-goodInk' : 'bg-tile text-fg hover:bg-elevate'"
+                  x-text="testPlaying ? t('test_playing') : t('test_sound')"></button>
+        </div>
+      </div>
+
+      <!-- RECEIVER Essential Controls -->
+      <div x-show="role === 'receiver'" x-cloak class="space-y-3">
+        <!-- Custom Output Speaker Dropdown (Opens upward cleanly so never clipped) -->
+        <div class="relative" @click.outside="if (openDropdown === 'sink') openDropdown = null">
+          <button type="button" role="combobox" :aria-expanded="openDropdown === 'sink'"
+                  @click="toggleDropdown('sink')"
+                  class="sp-btn w-full min-h-12 px-4 py-2.5 rounded-[16px] bg-tile hover:bg-elevate flex items-center justify-between gap-3 text-left">
+            <div class="min-w-0">
+              <div class="text-xs text-fg3" x-text="t('output_speaker')"></div>
+              <div class="text-[14px] font-semibold text-fg truncate" x-text="selectedSinkShortLabel()"></div>
+            </div>
+            <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'sink' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
+            </svg>
           </button>
 
-          <div x-show="telemetry.active_bt_codec" x-cloak
-               class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
-            <div class="text-[13px] text-fg2">
-              <span x-text="t('bt_codec')"></span>:
-              <span class="font-mono font-semibold text-fg uppercase ml-1" x-text="telemetry.active_bt_codec"></span>
-            </div>
-            <button x-show="telemetry.active_bt_codec && telemetry.active_bt_codec.toLowerCase() === 'sbc'"
-                    type="button" @click="switchSbcXq()"
-                    class="sp-btn min-h-11 px-3.5 rounded-[12px] bg-elevateHi text-fg text-xs font-semibold hover:bg-ctaBg hover:text-ctaInk"
-                    x-text="t('upgrade_sbc_xq')"></button>
-          </div>
-        </section>
-
-        <section class="p-5 rounded-[24px] bg-tile space-y-3.5">
-          <h2 class="text-[16px] font-semibold text-fg" x-text="t('paired_clients')"></h2>
-          <p x-show="peers.length === 0" class="text-[14px] text-fg2 leading-relaxed text-pretty" x-text="t('no_paired_clients')"></p>
-          <div class="space-y-2">
-            <template x-for="peer in peers" :key="peer.peer_id">
-              <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
+          <div x-show="openDropdown === 'sink'" x-cloak role="listbox"
+               x-transition:enter="transition-[opacity,transform] duration-150 ease-out"
+               x-transition:enter-start="opacity-0 translate-y-1.5 scale-[0.98]"
+               x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+               x-transition:leave="transition-[opacity,transform] duration-120 ease-in"
+               x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+               x-transition:leave-end="opacity-0 translate-y-1.5 scale-[0.98]"
+               class="absolute bottom-full left-0 right-0 mb-2 z-50 max-h-60 overflow-y-auto p-1.5 rounded-[16px] bg-menu space-y-1">
+            <button type="button" role="option" @click="selectOutputSink(null)"
+                    class="w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left transition-colors"
+                    :class="!config.output_sink ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
+              <span class="text-[13px] font-semibold truncate" x-text="t('default_system_sink')"></span>
+              <svg x-show="!config.output_sink" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>
+              </svg>
+            </button>
+            <template x-for="sink in sinks" :key="sink.name">
+              <button type="button" role="option" @click="selectOutputSink(sink.name)"
+                      class="w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left transition-colors"
+                      :class="config.output_sink === sink.name ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
                 <div class="min-w-0">
-                  <div class="text-[14px] font-semibold text-fg truncate" x-text="peer.name"></div>
-                  <div class="text-xs font-mono tabular-nums text-fg3" x-text="peer.last_addr"></div>
+                  <div class="text-[13px] font-semibold truncate" x-text="sink.description"></div>
+                  <div x-show="sinkMetaTag(sink)" class="text-xs opacity-75 truncate" x-text="sinkMetaTag(sink)"></div>
                 </div>
-                <button type="button" @click="revokePeer(peer)"
-                        class="sp-btn min-h-11 px-3.5 rounded-[12px] bg-elevateHi text-fg2 text-xs font-medium hover:text-fg shrink-0"
-                        x-text="t('revoke')"></button>
-              </div>
+                <svg x-show="config.output_sink === sink.name" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+                  <path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>
+                </svg>
+              </button>
             </template>
           </div>
-        </section>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" @click="startPinModal()" :disabled="!receiverRunning"
+                  class="sp-btn min-h-12 px-4 rounded-[14px] bg-tile text-fg text-[13px] font-semibold hover:bg-elevate disabled:opacity-40"
+                  x-text="t('pairing_pin')"></button>
+          <button type="button" @click="playTestTone()"
+                  class="sp-btn min-h-12 px-4 rounded-[14px] text-[13px] font-semibold"
+                  :class="testPlaying ? 'bg-goodBg text-goodInk' : 'bg-tile text-fg hover:bg-elevate'"
+                  x-text="testPlaying ? t('test_playing') : t('test_speaker')"></button>
+        </div>
+
+        <!-- Compact Connected Senders Mixer (Only shown when senders are active) -->
+        <div x-show="telemetry.senders.length > 0" x-cloak class="space-y-2 pt-1">
+          <template x-for="s in telemetry.senders" :key="s.sender_id">
+            <div class="px-4 py-2.5 rounded-[16px] bg-tile flex items-center gap-3">
+              <div class="min-w-0 w-28 shrink-0">
+                <div class="text-[13px] font-semibold text-fg truncate" x-text="s.name"></div>
+                <div class="text-xs text-fg3" x-text="s.mode === 'lan_pcm' ? 'LAN PCM' : 'Opus'"></div>
+              </div>
+              <input type="range" min="0" max="100" class="sp-slider flex-1"
+                     :value="s.trim_pct" @input="setSenderTrim(s.sender_id, $event.target.value)">
+              <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right" x-text="s.trim_pct + '%'"></span>
+              <button type="button" @click="toggleSenderMute(s)"
+                      class="sp-btn min-h-11 px-3 rounded-[10px] text-xs font-semibold shrink-0"
+                      :class="s.muted ? 'bg-badBg text-badInk' : 'bg-elevate text-fg'"
+                      x-text="s.muted ? t('unmute') : t('mute')"></button>
+            </div>
+          </template>
+        </div>
       </div>
-    </div>
+    </section>
   </main>
 
   <!-- Toast Status Bar -->
@@ -536,7 +304,7 @@
        x-transition:leave="transition-[opacity,transform] duration-120 ease-in"
        x-transition:leave-start="opacity-100 translate-y-0"
        x-transition:leave-end="opacity-0 translate-y-2"
-       class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-[14px] bg-elevateHi text-fg text-[13px] font-medium"
+       class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-elevateHi text-fg text-[13px] font-medium"
        x-text="notice"></div>
 
   <!-- Inline Undo Bar -->
@@ -547,18 +315,163 @@
        x-transition:leave="transition-[opacity,transform] duration-120 ease-in"
        x-transition:leave-start="opacity-100 translate-y-0"
        x-transition:leave-end="opacity-0 translate-y-2"
-       class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 p-2 pl-4 rounded-[16px] bg-elevateHi text-fg text-[14px]">
+       class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 p-2 pl-4 rounded-full bg-elevateHi text-fg text-[13px]">
     <span x-text="t('peer_revoked') + (undoPeer ? ': ' + undoPeer.name : '')"></span>
     <button type="button" @click="restoreRevokedPeer()"
-            class="sp-btn min-h-11 px-4 rounded-[8px] bg-ctaBg text-ctaInk font-semibold text-xs hover:opacity-90"
+            class="sp-btn min-h-11 px-4 rounded-full bg-ctaBg text-ctaInk font-semibold text-xs"
             x-text="t('undo')"></button>
   </div>
 
+  <!-- Settings & Technical Details Dialog -->
+  <dialog id="settings-dialog" class="rounded-[24px] w-[min(480px,92vw)] max-h-[84vh]">
+    <div class="p-6 space-y-5 overflow-y-auto max-h-[84vh]">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-[18px] font-semibold text-fg" x-text="t('drawer_title')"></h2>
+        <button type="button" @click="closeSettingsDialog()"
+                class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevate text-fg2 text-xs font-semibold hover:bg-elevateHi hover:text-fg"
+                x-text="t('close')"></button>
+      </div>
+
+      <!-- Technical Telemetry -->
+      <div class="p-4 rounded-[16px] bg-elevate space-y-3">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold text-fg2" x-text="t('tech_stats')"></span>
+          <span x-show="telemetry.active_bt_codec" class="font-mono font-semibold text-fg uppercase" x-text="telemetry.active_bt_codec"></span>
+        </div>
+        <div class="grid grid-cols-3 gap-3 text-xs">
+          <div>
+            <span class="text-fg3 block" x-text="t('meter_rms')"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(telemetry.mixer_rms_l_db)"></span>
+          </div>
+          <div>
+            <span class="text-fg3 block" x-text="t('meter_peak')"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(Math.max(telemetry.mixer_peak_l_db, telemetry.mixer_peak_r_db))"></span>
+          </div>
+          <div>
+            <span class="text-fg3 block" x-text="t('meter_gr')"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.limiter_gr_db).toFixed(2) + ' dB'"></span>
+          </div>
+          <div>
+            <span class="text-fg3 block" x-text="t('meter_clips')"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold" x-text="telemetry.clipped_samples"></span>
+          </div>
+          <div>
+            <span class="text-fg3 block" x-text="t('meter_jitter')"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.jitter_ms).toFixed(1) + ' ms'"></span>
+          </div>
+          <div>
+            <span class="text-fg3 block" x-text="t('meter_loss')"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.packet_loss_pct).toFixed(2) + '%'"></span>
+          </div>
+        </div>
+        <button x-show="telemetry.active_bt_codec && telemetry.active_bt_codec.toLowerCase() === 'sbc'"
+                type="button" @click="switchSbcXq()"
+                class="sp-btn w-full min-h-11 rounded-[10px] bg-elevateHi text-fg text-xs font-semibold hover:bg-ctaBg hover:text-ctaInk"
+                x-text="t('upgrade_sbc_xq')"></button>
+      </div>
+
+      <!-- Preferences -->
+      <div class="space-y-2.5">
+        <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('preferences')"></p>
+
+        <button type="button" role="switch" :aria-checked="config.auto_set_default_sink"
+                @click="toggleAutoDefaultSink()"
+                class="sp-btn w-full min-h-11 px-3.5 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-3 text-left">
+          <span class="text-[13px] text-fg2" x-text="t('auto_default_sink')"></span>
+          <span class="relative inline-flex items-center w-11 h-6 rounded-full shrink-0 transition-colors"
+                :class="config.auto_set_default_sink ? 'bg-ctaBg' : 'bg-elevateHi'">
+            <span class="sp-switch-thumb w-4 h-4 rounded-full"
+                  :class="config.auto_set_default_sink ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
+          </span>
+        </button>
+
+        <button type="button" role="switch" :aria-checked="config.lock_output_unity"
+                @click="toggleLockUnity()"
+                class="sp-btn w-full min-h-11 px-3.5 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-3 text-left">
+          <span class="text-[13px] text-fg2" x-text="t('lock_unity')"></span>
+          <span class="relative inline-flex items-center w-11 h-6 rounded-full shrink-0 transition-colors"
+                :class="config.lock_output_unity ? 'bg-ctaBg' : 'bg-elevateHi'">
+            <span class="sp-switch-thumb w-4 h-4 rounded-full"
+                  :class="config.lock_output_unity ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
+          </span>
+        </button>
+
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          <div class="relative space-y-1" @click.outside="if (openDropdown === 'lan') openDropdown = null">
+            <span class="text-xs text-fg3 block" x-text="t('lan_buffer')"></span>
+            <button type="button" @click="toggleDropdown('lan')"
+                    class="sp-btn w-full min-h-11 px-3 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between text-xs font-mono tabular-nums text-fg">
+              <span x-text="config.lan_buffer_ms + ' ms'"></span>
+              <svg class="sp-chevron w-3.5 h-3.5 fill-current text-fg3" :class="openDropdown === 'lan' ? 'rotate-180' : ''" viewBox="0 0 20 20"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/></svg>
+            </button>
+            <div x-show="openDropdown === 'lan'" x-cloak class="absolute left-0 right-0 mt-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
+              <template x-for="ms in lanBufferOptions" :key="ms">
+                <button type="button" @click="selectLanBuffer(ms)" class="w-full min-h-11 px-2.5 rounded-[8px] text-left text-xs font-mono tabular-nums" :class="config.lan_buffer_ms === ms ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'" x-text="ms + ' ms'"></button>
+              </template>
+            </div>
+          </div>
+
+          <div class="relative space-y-1" @click.outside="if (openDropdown === 'wan') openDropdown = null">
+            <span class="text-xs text-fg3 block" x-text="t('wan_buffer')"></span>
+            <button type="button" @click="toggleDropdown('wan')"
+                    class="sp-btn w-full min-h-11 px-3 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between text-xs font-mono tabular-nums text-fg">
+              <span x-text="config.wan_buffer_ms + ' ms'"></span>
+              <svg class="sp-chevron w-3.5 h-3.5 fill-current text-fg3" :class="openDropdown === 'wan' ? 'rotate-180' : ''" viewBox="0 0 20 20"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/></svg>
+            </button>
+            <div x-show="openDropdown === 'wan'" x-cloak class="absolute left-0 right-0 mt-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
+              <template x-for="ms in wanBufferOptions" :key="ms">
+                <button type="button" @click="selectWanBuffer(ms)" class="w-full min-h-11 px-2.5 rounded-[8px] text-left text-xs font-mono tabular-nums" :class="config.wan_buffer_ms === ms ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'" x-text="ms + ' ms'"></button>
+              </template>
+            </div>
+          </div>
+
+          <div class="relative space-y-1" @click.outside="if (openDropdown === 'bitrate') openDropdown = null">
+            <span class="text-xs text-fg3 block" x-text="t('opus_bitrate')"></span>
+            <button type="button" @click="toggleDropdown('bitrate')"
+                    class="sp-btn w-full min-h-11 px-3 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between text-xs font-mono tabular-nums text-fg">
+              <span x-text="config.wan_bitrate_kbps + 'k'"></span>
+              <svg class="sp-chevron w-3.5 h-3.5 fill-current text-fg3" :class="openDropdown === 'bitrate' ? 'rotate-180' : ''" viewBox="0 0 20 20"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/></svg>
+            </button>
+            <div x-show="openDropdown === 'bitrate'" x-cloak class="absolute left-0 right-0 mt-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
+              <template x-for="kbps in bitrateOptions" :key="kbps">
+                <button type="button" @click="selectBitrate(kbps)" class="w-full min-h-11 px-2.5 rounded-[8px] text-left text-xs font-mono tabular-nums" :class="config.wan_bitrate_kbps === kbps ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'" x-text="kbps + ' kbps'"></button>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Paired Devices Management -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('paired_devices')"></p>
+          <button type="button" @click="openPairDialog('')"
+                  class="sp-btn min-h-11 px-3.5 rounded-[10px] bg-elevate text-fg text-xs font-semibold hover:bg-elevateHi"
+                  x-text="t('pair_btn')"></button>
+        </div>
+        <p x-show="peers.length === 0" class="text-[13px] text-fg3" x-text="t('no_paired')"></p>
+        <div class="space-y-2">
+          <template x-for="peer in peers" :key="peer.peer_id">
+            <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-[13px] font-semibold text-fg truncate" x-text="peer.name"></div>
+                <div class="text-xs font-mono tabular-nums text-fg3" x-text="peer.last_addr"></div>
+              </div>
+              <button type="button" @click="revokePeer(peer)"
+                      class="sp-btn min-h-11 px-3.5 rounded-[10px] bg-elevateHi text-fg2 text-xs font-medium hover:text-fg shrink-0"
+                      x-text="t('revoke')"></button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Sender Pair Dialog -->
-  <dialog id="pair-dialog" class="rounded-[20px] w-[min(420px,92vw)]">
+  <dialog id="pair-dialog" class="rounded-[24px] w-[min(400px,92vw)]">
     <form @submit.prevent="submitPair()" class="p-6 space-y-4">
       <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pair_title')"></h2>
-      <p class="text-[14px] text-fg2 leading-relaxed text-pretty" x-text="t('dialog_pair_hint')"></p>
+      <p class="text-[13px] text-fg2 leading-relaxed text-pretty" x-text="t('dialog_pair_hint')"></p>
 
       <label class="block space-y-1.5">
         <span class="text-xs text-fg3" x-text="t('field_host')"></span>
@@ -570,7 +483,7 @@
       <label class="block space-y-1.5">
         <span class="text-xs text-fg3" x-text="t('field_pin')"></span>
         <input type="text" required maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="000000"
-               class="w-full min-h-11 px-4 rounded-[12px] bg-elevate text-fg font-mono text-[20px] tracking-[0.25em] text-center tabular-nums"
+               class="w-full min-h-11 px-4 rounded-[12px] bg-elevate text-fg font-mono text-[22px] tracking-[0.25em] text-center tabular-nums"
                x-model="pairPin">
       </label>
 
@@ -588,11 +501,11 @@
   </dialog>
 
   <!-- Receiver PIN Dialog -->
-  <dialog id="pin-dialog" class="rounded-[20px] w-[min(380px,92vw)]">
+  <dialog id="pin-dialog" class="rounded-[24px] w-[min(360px,92vw)]">
     <div class="p-6 space-y-4 text-center">
       <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pin_title')"></h2>
-      <p class="text-[14px] text-fg2 text-pretty" x-text="t('dialog_pin_hint')"></p>
-      <div class="py-5 px-4 rounded-[12px] bg-elevate font-mono text-[36px] font-bold tracking-[0.25em] text-fg tabular-nums"
+      <p class="text-[13px] text-fg2 text-pretty" x-text="t('dialog_pin_hint')"></p>
+      <div class="py-5 px-4 rounded-[14px] bg-elevate font-mono text-[36px] font-bold tracking-[0.25em] text-fg tabular-nums"
            x-text="pairing.pin || '------'"></div>
       <p class="text-xs font-mono tabular-nums text-fg3"
          x-text="t('pin_expires') + ' ' + pairing.expires_in_secs + 's'"></p>
