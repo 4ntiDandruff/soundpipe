@@ -525,9 +525,49 @@ pub fn bypass_client_easyeffects(
     Ok(backup_path)
 }
 
+pub fn is_easyeffects_output_bypassed(config_path: &Path) -> bool {
+    let Ok(content) = fs::read_to_string(config_path) else {
+        return false;
+    };
+    let mut in_pipelines = false;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_pipelines = trimmed == "[EffectsPipelines]";
+            continue;
+        }
+        if in_pipelines && trimmed.starts_with("processAllOutputs=") {
+            return trimmed
+                .trim_start_matches("processAllOutputs=")
+                .trim()
+                .eq_ignore_ascii_case("false");
+        }
+    }
+    false
+}
+
+/// Idempotent zero-touch EasyEffects output bypass.
+/// Returns `Ok(None)` when `processAllOutputs=false` is already active so repeated checks
+/// never create duplicate backups or restart the service unnecessarily.
+pub fn ensure_easyeffects_bypassed(
+    config_path: &Path,
+    backup_dir: &Path,
+) -> Result<Option<PathBuf>, AudioError> {
+    if !config_path.exists() {
+        return Err(AudioError::ConfigNotFound(
+            config_path.to_string_lossy().to_string(),
+        ));
+    }
+    if is_easyeffects_output_bypassed(config_path) {
+        return Ok(None);
+    }
+    bypass_client_easyeffects(config_path, backup_dir).map(Some)
+}
+
 pub fn restart_easyeffects_user_service() {
+    // Use --no-block so systemd units with ExecStartPre=/bin/sleep never stall IPC or UI
     let _ = Command::new("systemctl")
-        .args(["--user", "try-restart", "easyeffects.service"])
+        .args(["--user", "--no-block", "try-restart", "easyeffects.service"])
         .status();
 }
 

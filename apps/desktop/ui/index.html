@@ -9,7 +9,7 @@
   <script src="js/app.js" defer></script>
   <script src="vendor/alpine.min.js" defer></script>
 </head>
-<body class="bg-canvas text-fg min-h-screen flex flex-col select-none" x-data="soundpipeApp()" x-init="init()" @keydown.escape.window="closeDropdowns()">
+<body class="bg-canvas text-fg h-screen overflow-hidden flex flex-col select-none" x-data="soundpipeApp()" x-init="init()" @keydown.escape.window="closeDropdowns()">
 
   <!-- Minimal Calm Top Bar -->
   <header class="w-full">
@@ -45,29 +45,27 @@
     </div>
   </header>
 
-  <!-- Centered Hero Stage -->
-  <main class="flex-1 w-full max-w-xl mx-auto px-6 pb-5 pt-1 flex flex-col items-center justify-between gap-4">
+  <!-- Compact Floating Status Pill (Zero Layout Shift) -->
+  <div x-show="daemonStatus !== 'connected' || visibleAlerts().length > 0" x-cloak
+       class="fixed top-14 left-1/2 -translate-x-1/2 z-40 w-[min(520px,92vw)] space-y-1.5 pointer-events-auto">
+    <div x-show="daemonStatus !== 'connected'"
+         class="px-4 py-2 rounded-full bg-badBg text-badInk text-xs font-semibold text-center"
+         x-text="t('daemon_reconnecting')"></div>
+    <template x-for="alert in visibleAlerts()" :key="alert.kind">
+      <div class="pl-4 pr-2 py-1.5 rounded-full bg-warnBg text-warnInk flex items-center justify-between gap-2.5">
+        <span class="text-xs font-semibold truncate" x-text="alertTitle(alert)"></span>
+        <button type="button" @click="runGainGuardFix(alert)" :disabled="busy"
+                class="sp-btn min-h-11 px-3.5 rounded-full bg-ctaBg text-ctaInk text-xs font-semibold shrink-0 disabled:opacity-50"
+                x-text="alertActionLabel(alert)"></button>
+      </div>
+    </template>
+  </div>
 
-    <!-- Optional Alerts (Invisible when healthy) -->
-    <div x-show="daemonStatus !== 'connected' || telemetry.alerts.length > 0" x-cloak class="w-full space-y-2">
-      <div x-show="daemonStatus !== 'connected'"
-           class="p-3.5 rounded-[14px] bg-badBg text-badInk text-[13px] font-medium text-center"
-           x-text="t('daemon_reconnecting')"></div>
-      <template x-for="alert in telemetry.alerts" :key="alert.kind">
-        <div class="p-3.5 rounded-[16px] bg-warnBg text-warnInk flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="text-[13px] font-semibold truncate" x-text="alertTitle(alert)"></div>
-            <div class="text-xs opacity-90 text-pretty" x-text="alertDesc(alert)"></div>
-          </div>
-          <button type="button" @click="runGainGuardFix(alert)"
-                  class="sp-btn min-h-11 px-4 rounded-[10px] bg-ctaBg text-ctaInk text-xs font-semibold shrink-0"
-                  x-text="alertActionLabel(alert)"></button>
-        </div>
-      </template>
-    </div>
+  <!-- Centered Hero Stage -->
+  <main class="flex-1 w-full max-w-xl mx-auto px-6 pb-5 pt-1 flex flex-col items-center justify-between gap-3">
 
     <!-- Dominant Role Switcher + Giant Identity Headline -->
-    <section class="w-full flex flex-col items-center text-center space-y-3.5">
+    <section class="w-full flex flex-col items-center text-center space-y-3">
       <nav class="relative grid grid-cols-2 w-64 p-1 rounded-full bg-tile" aria-label="Role">
         <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-ctaBg"
              :style="{ transform: role === 'receiver' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
@@ -81,21 +79,23 @@
                 x-text="t('role_receiver')"></button>
       </nav>
 
-      <div :key="role" class="sp-hero-copy space-y-1.5">
-        <h1 class="text-[30px] font-semibold tracking-tight leading-tight text-fg text-balance" x-text="heroTitle()"></h1>
-        <p class="text-[14px] text-fg2 text-pretty max-w-[44ch] mx-auto" x-text="heroSubtitle()"></p>
+      <div :key="role" class="sp-hero-copy space-y-1">
+        <h1 class="text-[28px] font-semibold tracking-tight leading-tight text-fg text-balance" x-text="heroTitle()"></h1>
+        <p class="text-[13px] text-fg2 truncate max-w-full" x-text="heroSubtitle()"></p>
       </div>
     </section>
 
-    <!-- Central Circular Start / Stop Button with Audio-Reactive Matte Ring -->
-    <section class="relative flex items-center justify-center">
-      <div class="sp-audio-ring w-44 h-44 rounded-full flex items-center justify-center"
-           :class="isActive() ? 'bg-powerActiveRing' : 'bg-powerRing'"
-           :style="{ transform: 'scale(' + audioRingScale() + ')' }">
-      </div>
+    <!-- Central Circular Start / Stop Button with Translucent Breathing Green Halo -->
+    <section class="relative w-52 h-52 flex items-center justify-center shrink-0">
+      <div x-show="isActive()" x-cloak
+           class="sp-breathe-outer pointer-events-none absolute inset-0 rounded-full bg-powerActive"></div>
+
+      <div class="sp-audio-ring pointer-events-none absolute w-44 h-44 rounded-full"
+           :class="isActive() ? 'sp-breathe-inner bg-powerActive' : 'bg-powerRing'"
+           :style="isActive() && audioSignalActive() ? { transform: 'scale(' + audioRingScale() + ')' } : {}"></div>
 
       <button type="button" @click="onPowerButtonClick()" :disabled="busy"
-              class="sp-power-btn absolute w-36 h-36 rounded-full flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              class="sp-power-btn relative z-10 w-36 h-36 rounded-full flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
               :class="isActive() ? 'bg-powerActive text-powerActiveInk' : 'bg-powerIdle text-fg hover:bg-elevateHi'">
         <!-- Play / Power Icon when Stopped -->
         <svg x-show="!isActive()" class="w-10 h-10 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -113,7 +113,7 @@
     <section class="w-full space-y-2.5">
 
       <!-- Clean Minimal Stereo Signal Strip -->
-      <div class="px-4 py-3 rounded-[16px] bg-tile space-y-2">
+      <div class="px-4 py-2.5 rounded-[16px] bg-tile space-y-1.5">
         <div class="flex items-center justify-between text-xs">
           <span class="font-medium text-fg2" x-text="t('signal_audio')"></span>
           <span class="text-fg3 font-medium"
@@ -277,7 +277,7 @@
         <!-- Compact Connected Senders Mixer (Only shown when senders are active) -->
         <div x-show="telemetry.senders.length > 0" x-cloak class="space-y-2">
           <template x-for="s in telemetry.senders" :key="s.sender_id">
-            <div class="px-4 py-2.5 rounded-[16px] bg-tile flex items-center gap-3">
+            <div class="px-3.5 py-2 rounded-[16px] bg-tile flex items-center gap-3">
               <div class="min-w-0 w-28 shrink-0">
                 <div class="text-[13px] font-semibold text-fg truncate" x-text="s.name"></div>
                 <div class="text-xs text-fg3" x-text="s.mode === 'lan_pcm' ? 'LAN PCM' : 'Opus'"></div>
@@ -322,46 +322,46 @@
             x-text="t('undo')"></button>
   </div>
 
-  <!-- Settings & Technical Details Dialog -->
-  <dialog id="settings-dialog" class="rounded-[24px] w-[min(480px,92vw)] max-h-[84vh]">
-    <div class="p-6 space-y-5 overflow-y-auto max-h-[84vh]">
+  <!-- Settings & Technical Details Dialog (Zero Vertical Scroll) -->
+  <dialog id="settings-dialog" class="rounded-[24px] w-[min(560px,94vw)]">
+    <div class="p-5 space-y-3.5">
       <div class="flex items-center justify-between gap-3">
-        <h2 class="text-[18px] font-semibold text-fg" x-text="t('drawer_title')"></h2>
+        <h2 class="text-[17px] font-semibold text-fg" x-text="t('drawer_title')"></h2>
         <button type="button" @click="closeSettingsDialog()"
                 class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevate text-fg2 text-xs font-semibold hover:bg-elevateHi hover:text-fg"
                 x-text="t('close')"></button>
       </div>
 
-      <!-- Technical Telemetry -->
-      <div class="p-4 rounded-[16px] bg-elevate space-y-3">
+      <!-- Technical Telemetry (Compact 6-column horizontal strip) -->
+      <div class="px-3.5 py-3 rounded-[16px] bg-elevate space-y-2">
         <div class="flex items-center justify-between text-xs">
           <span class="font-semibold text-fg2" x-text="t('tech_stats')"></span>
           <span x-show="telemetry.active_bt_codec" class="font-mono font-semibold text-fg uppercase" x-text="telemetry.active_bt_codec"></span>
         </div>
-        <div class="grid grid-cols-3 gap-3 text-xs">
+        <div class="grid grid-cols-6 gap-2 text-xs">
           <div>
             <span class="text-fg3 block" x-text="t('meter_rms')"></span>
-            <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(telemetry.mixer_rms_l_db)"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold whitespace-nowrap" x-text="fmtDb(telemetry.mixer_rms_l_db)"></span>
           </div>
           <div>
             <span class="text-fg3 block" x-text="t('meter_peak')"></span>
-            <span class="font-mono tabular-nums text-fg font-semibold" x-text="fmtDb(Math.max(telemetry.mixer_peak_l_db, telemetry.mixer_peak_r_db))"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold whitespace-nowrap" x-text="fmtDb(Math.max(telemetry.mixer_peak_l_db, telemetry.mixer_peak_r_db))"></span>
           </div>
           <div>
             <span class="text-fg3 block" x-text="t('meter_gr')"></span>
-            <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.limiter_gr_db).toFixed(2) + ' dB'"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold whitespace-nowrap" x-text="Number(telemetry.limiter_gr_db).toFixed(2) + ' dB'"></span>
           </div>
           <div>
             <span class="text-fg3 block" x-text="t('meter_clips')"></span>
-            <span class="font-mono tabular-nums text-fg font-semibold" x-text="telemetry.clipped_samples"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold whitespace-nowrap" x-text="telemetry.clipped_samples"></span>
           </div>
           <div>
             <span class="text-fg3 block" x-text="t('meter_jitter')"></span>
-            <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.jitter_ms).toFixed(1) + ' ms'"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold whitespace-nowrap" x-text="Number(telemetry.jitter_ms).toFixed(1) + ' ms'"></span>
           </div>
           <div>
             <span class="text-fg3 block" x-text="t('meter_loss')"></span>
-            <span class="font-mono tabular-nums text-fg font-semibold" x-text="Number(telemetry.packet_loss_pct).toFixed(2) + '%'"></span>
+            <span class="font-mono tabular-nums text-fg font-semibold whitespace-nowrap" x-text="Number(telemetry.packet_loss_pct).toFixed(2) + '%'"></span>
           </div>
         </div>
         <button x-show="telemetry.active_bt_codec && telemetry.active_bt_codec.toLowerCase() === 'sbc'"
@@ -371,7 +371,7 @@
       </div>
 
       <!-- Preferences -->
-      <div class="space-y-2.5">
+      <div class="space-y-2">
         <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('preferences')"></p>
 
         <button type="button" role="switch" :aria-checked="config.auto_set_default_sink"
@@ -404,7 +404,7 @@
               <span x-text="config.lan_buffer_ms + ' ms'"></span>
               <svg class="sp-chevron w-3.5 h-3.5 fill-current text-fg3" :class="openDropdown === 'lan' ? 'rotate-180' : ''" viewBox="0 0 20 20"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/></svg>
             </button>
-            <div x-show="openDropdown === 'lan'" x-cloak class="absolute left-0 right-0 mt-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
+            <div x-show="openDropdown === 'lan'" x-cloak class="absolute bottom-full left-0 right-0 mb-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
               <template x-for="ms in lanBufferOptions" :key="ms">
                 <button type="button" @click="selectLanBuffer(ms)" class="w-full min-h-11 px-2.5 rounded-[8px] text-left text-xs font-mono tabular-nums" :class="config.lan_buffer_ms === ms ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'" x-text="ms + ' ms'"></button>
               </template>
@@ -418,7 +418,7 @@
               <span x-text="config.wan_buffer_ms + ' ms'"></span>
               <svg class="sp-chevron w-3.5 h-3.5 fill-current text-fg3" :class="openDropdown === 'wan' ? 'rotate-180' : ''" viewBox="0 0 20 20"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/></svg>
             </button>
-            <div x-show="openDropdown === 'wan'" x-cloak class="absolute left-0 right-0 mt-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
+            <div x-show="openDropdown === 'wan'" x-cloak class="absolute bottom-full left-0 right-0 mb-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
               <template x-for="ms in wanBufferOptions" :key="ms">
                 <button type="button" @click="selectWanBuffer(ms)" class="w-full min-h-11 px-2.5 rounded-[8px] text-left text-xs font-mono tabular-nums" :class="config.wan_buffer_ms === ms ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'" x-text="ms + ' ms'"></button>
               </template>
@@ -432,7 +432,7 @@
               <span x-text="config.wan_bitrate_kbps + 'k'"></span>
               <svg class="sp-chevron w-3.5 h-3.5 fill-current text-fg3" :class="openDropdown === 'bitrate' ? 'rotate-180' : ''" viewBox="0 0 20 20"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/></svg>
             </button>
-            <div x-show="openDropdown === 'bitrate'" x-cloak class="absolute left-0 right-0 mt-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
+            <div x-show="openDropdown === 'bitrate'" x-cloak class="absolute bottom-full left-0 right-0 mb-1 z-50 p-1 rounded-[12px] bg-menu space-y-0.5">
               <template x-for="kbps in bitrateOptions" :key="kbps">
                 <button type="button" @click="selectBitrate(kbps)" class="w-full min-h-11 px-2.5 rounded-[8px] text-left text-xs font-mono tabular-nums" :class="config.wan_bitrate_kbps === kbps ? 'bg-ctaBg text-ctaInk font-semibold' : 'text-fg hover:bg-elevateHi'" x-text="kbps + ' kbps'"></button>
               </template>
@@ -442,7 +442,7 @@
       </div>
 
       <!-- Paired Devices Management -->
-      <div class="space-y-2.5">
+      <div class="space-y-2">
         <div class="flex items-center justify-between">
           <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('paired_devices')"></p>
           <button type="button" @click="openPairDialog('')"
@@ -450,9 +450,9 @@
                   x-text="t('pair_btn')"></button>
         </div>
         <p x-show="peers.length === 0" class="text-[13px] text-fg3" x-text="t('no_paired')"></p>
-        <div class="space-y-2">
+        <div class="space-y-1.5">
           <template x-for="peer in peers" :key="peer.peer_id">
-            <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
+            <div class="px-3 py-2 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
               <div class="min-w-0">
                 <div class="text-[13px] font-semibold text-fg truncate" x-text="peer.name"></div>
                 <div class="text-xs font-mono tabular-nums text-fg3" x-text="peer.last_addr"></div>

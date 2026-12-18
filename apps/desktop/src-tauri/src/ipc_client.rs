@@ -134,25 +134,31 @@ impl IpcClient {
 }
 
 async fn send_and_recv(conn: &mut IpcConn, bytes: &[u8]) -> Result<IpcResponse, String> {
-    conn.writer
-        .write_all(bytes)
-        .await
-        .map_err(|e| format!("IPC write failed: {e}"))?;
-    conn.writer
-        .flush()
-        .await
-        .map_err(|e| format!("IPC flush failed: {e}"))?;
+    let io_future = async {
+        conn.writer
+            .write_all(bytes)
+            .await
+            .map_err(|e| format!("IPC write failed: {e}"))?;
+        conn.writer
+            .flush()
+            .await
+            .map_err(|e| format!("IPC flush failed: {e}"))?;
 
-    let mut line = String::new();
-    let n = conn
-        .reader
-        .read_line(&mut line)
+        let mut line = String::new();
+        let n = conn
+            .reader
+            .read_line(&mut line)
+            .await
+            .map_err(|e| format!("IPC read failed: {e}"))?;
+        if n == 0 {
+            return Err("IPC connection closed by daemon".into());
+        }
+        serde_json::from_str(&line).map_err(|e| format!("invalid IPC response: {e}"))
+    };
+
+    tokio::time::timeout(Duration::from_secs(6), io_future)
         .await
-        .map_err(|e| format!("IPC read failed: {e}"))?;
-    if n == 0 {
-        return Err("IPC connection closed by daemon".into());
-    }
-    serde_json::from_str(&line).map_err(|e| format!("invalid IPC response: {e}"))
+        .map_err(|_| "IPC call timed out after 6s".to_string())?
 }
 
 pub fn spawn_telemetry_bridge(

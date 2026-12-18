@@ -579,21 +579,33 @@ function soundpipeApp() {
       await this.refreshState();
     },
 
+    visibleAlerts() {
+      return (this.telemetry.alerts || []).filter(
+        (a) => a.kind !== "double_dsp_detected"
+      );
+    },
+
     async runGainGuardFix(alert) {
-      if (alert.kind === "double_dsp_detected") {
-        const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "bypass_easyeffects" });
-        if (resp && resp.message) this.showNotice(resp.message);
-      } else if (alert.kind === "output_volume_low") {
-        const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "lock_unity" });
-        if (resp && resp.message) this.showNotice(resp.message);
-      } else if (alert.kind === "client_volume_low_or_muted") {
-        const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "unmute_sender" });
-        if (resp && resp.message) this.showNotice(resp.message);
-      } else if (alert.kind === "bluetooth_suboptimal_codec") {
-        const resp = await this.invokeIpc({ cmd: "switch_bt_sbc_xq", device_name: alert.device_name });
-        if (resp && resp.message) this.showNotice(resp.message);
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        if (alert.kind === "double_dsp_detected") {
+          const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "bypass_easyeffects" });
+          if (resp && resp.message) this.showNotice(resp.message);
+        } else if (alert.kind === "output_volume_low") {
+          const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "lock_unity" });
+          if (resp && resp.message) this.showNotice(resp.message);
+        } else if (alert.kind === "client_volume_low_or_muted") {
+          const resp = await this.invokeIpc({ cmd: "run_gain_guard_fix", action: "unmute_sender" });
+          if (resp && resp.message) this.showNotice(resp.message);
+        } else if (alert.kind === "bluetooth_suboptimal_codec") {
+          const resp = await this.invokeIpc({ cmd: "switch_bt_sbc_xq", device_name: alert.device_name });
+          if (resp && resp.message) this.showNotice(resp.message);
+        }
+        await this.refreshState();
+      } finally {
+        this.busy = false;
       }
-      await this.refreshState();
     },
 
     async switchSbcXq() {

@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use soundpipe_daemon::gain_guard::{
-    bypass_client_easyeffects, inspect_client_graph, inspect_receiver_graph,
+    bypass_client_easyeffects, ensure_easyeffects_bypassed, inspect_client_graph,
+    inspect_receiver_graph, is_easyeffects_output_bypassed,
 };
 use soundpipe_daemon::pw_receiver::validate_target_sink;
 use soundpipe_daemon::pw_sender::{DefaultSinkGuard, DefaultSinkSwitcher};
@@ -285,4 +286,28 @@ fn test_extract_bt_mac_colons_and_device_profile_codec() {
     let rx_info = inspect_receiver_graph(pw_dump, "bluez_output.AA:BB:CC:DD:EE:FF", Some(127));
     assert_eq!(rx_info.bt_codec.as_deref(), Some("sbc_xq"));
     assert!(rx_info.alerts.is_empty());
+}
+
+#[test]
+fn test_ensure_easyeffects_bypassed_is_idempotent_without_duplicate_backups() {
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("easyeffectsrc");
+    let backup_dir = dir.path().join("backups");
+
+    std::fs::write(
+        &cfg_path,
+        "[EffectsPipelines]\nprocessAllOutputs=true\n\n[StreamInputs]\nblocklist=mic\n",
+    )
+    .unwrap();
+
+    assert!(!is_easyeffects_output_bypassed(&cfg_path));
+    let first = ensure_easyeffects_bypassed(&cfg_path, &backup_dir).unwrap();
+    assert!(first.is_some());
+    assert!(is_easyeffects_output_bypassed(&cfg_path));
+
+    let second = ensure_easyeffects_bypassed(&cfg_path, &backup_dir).unwrap();
+    assert!(second.is_none());
+
+    let bak_count = std::fs::read_dir(&backup_dir).unwrap().count();
+    assert_eq!(bak_count, 1, "expected exactly 1 backup file, not duplicate spam");
 }

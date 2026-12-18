@@ -139,12 +139,45 @@ body {
   }
 }
 
+@keyframes sp-breathe-outer {
+  0%, 100% {
+    transform: scale(0.84);
+    opacity: 0.10;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.26;
+  }
+}
+
+@keyframes sp-breathe-inner {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.22;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 0.36;
+  }
+}
+
+.sp-breathe-outer {
+  animation: sp-breathe-outer 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.sp-breathe-inner {
+  animation: sp-breathe-inner 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
 dialog {
   background-color: var(--bg-card);
   color: var(--fg);
   border: none;
   padding: 0;
   margin: auto;
+  overflow: visible;
 }
 
 dialog[open] {
@@ -254,6 +287,8 @@ input[type="range"].sp-slider:active::-webkit-slider-thumb {
   .sp-btn,
   .sp-power-btn,
   .sp-audio-ring,
+  .sp-breathe-outer,
+  .sp-breathe-inner,
   .sp-seg-thumb,
   .sp-switch-thumb,
   .sp-chevron,
