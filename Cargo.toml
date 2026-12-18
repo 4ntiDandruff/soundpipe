@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/soundpipe-proto",
     "crates/soundpipe-dsp",
+    "crates/soundpipe-daemon",
 ]
 
 [workspace.package]
@@ -14,6 +15,7 @@ repository = "https://github.com/hizam/soundpipe"
 
 [workspace.dependencies]
 soundpipe-proto = { path = "crates/soundpipe-proto" }
+soundpipe-dsp = { path = "crates/soundpipe-dsp" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
@@ -27,3 +29,4 @@ rand = "0.8"
 hex = "0.4"
 uuid = { version = "1", features = ["v4", "serde"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal", "process"] }
+mdns-sd = "0.13"
