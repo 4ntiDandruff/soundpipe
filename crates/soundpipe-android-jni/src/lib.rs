@@ -1,0 +1,238 @@
+pub mod engine;
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use jni::objects::{JClass, JShortArray, JString};
+use jni::sys::{jint, jlong, jstring};
+use jni::JNIEnv;
+use serde::Serialize;
+use soundpipe_proto::config::PeerRecord;
+
+use crate::engine::{
+    pair_with_receiver_sync, parse_transport_mode, play_standalone_test_tone_sync,
+    AndroidTelemetry, SenderEngine,
+};
+
+#[derive(Serialize)]
+struct PairResponse {
+    ok: bool,
+    peer: Option<PeerRecord>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ActionResponse {
+    ok: bool,
+    error: Option<String>,
+}
+
+fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
+    match env.new_string(value) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+fn get_string(env: &mut JNIEnv, input: &JString) -> Result<String, String> {
+    env.get_string(input)
+        .map(Into::into)
+        .map_err(|e| format!("JNI string error: {e}"))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativePair(
+    mut env: JNIEnv,
+    _class: JClass,
+    host_port: JString,
+    pin: JString,
+    device_name: JString,
+) -> jstring {
+    let resp = catch_unwind(AssertUnwindSafe(|| {
+        let host = get_string(&mut env, &host_port)?;
+        let pin_s = get_string(&mut env, &pin)?;
+        let dev = get_string(&mut env, &device_name)?;
+        pair_with_receiver_sync(&host, &pin_s, &dev)
+    }));
+
+    let payload = match resp {
+        Ok(Ok(peer)) => PairResponse {
+            ok: true,
+            peer: Some(peer),
+            error: None,
+        },
+        Ok(Err(err)) => PairResponse {
+            ok: false,
+            peer: None,
+            error: Some(err),
+        },
+        Err(_) => PairResponse {
+            ok: false,
+            peer: None,
+            error: Some("Internal native panic during pairing".to_string()),
+        },
+    };
+    let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{\"ok\":false}".to_string());
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStartSession(
+    mut env: JNIEnv,
+    _class: JClass,
+    peer_json: JString,
+    mode_str: JString,
+    jitter_ms: jint,
+    bitrate_kbps: jint,
+) -> jlong {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw_peer = get_string(&mut env, &peer_json)?;
+        let raw_mode = get_string(&mut env, &mode_str)?;
+        let peer: PeerRecord =
+            serde_json::from_str(&raw_peer).map_err(|e| format!("Invalid peer JSON: {e}"))?;
+        let mode = parse_transport_mode(&raw_mode);
+        let jitter = jitter_ms.clamp(10, 120) as u16;
+        let bitrate = bitrate_kbps.clamp(64, 320) as u16;
+        SenderEngine::start(peer, mode, jitter, bitrate)
+    }));
+
+    match res {
+        Ok(Ok(engine)) => Box::into_raw(Box::new(engine)) as jlong,
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStopSession(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: handle was allocated by Box::into_raw in nativeStartSession and is owned by caller until stop.
+        let mut boxed = unsafe { Box::from_raw(handle as *mut SenderEngine) };
+        boxed.stop();
+        drop(boxed);
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativePushPcm16(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    samples: JShortArray,
+    count: jint,
+    channels: jint,
+) -> jint {
+    if handle == 0 || count <= 0 {
+        return 0;
+    }
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let len = count as usize;
+        let mut buf = vec![0i16; len];
+        if env.get_short_array_region(&samples, 0, &mut buf).is_err() {
+            return 0;
+        }
+        // SAFETY: handle points to a live SenderEngine while SoundPipeService holds the session lock.
+        let engine = unsafe { &*(handle as *const SenderEngine) };
+        engine.push_pcm16(&buf, channels.max(1) as usize) as jint
+    }));
+    res.unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeTriggerTestTone(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    let payload = if handle == 0 {
+        ActionResponse {
+            ok: false,
+            error: Some("No active session".to_string()),
+        }
+    } else {
+        let res = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: handle points to a live SenderEngine owned by SoundPipeService.
+            let engine = unsafe { &*(handle as *const SenderEngine) };
+            engine.trigger_test_tone()
+        }));
+        match res {
+            Ok(Ok(())) => ActionResponse {
+                ok: true,
+                error: None,
+            },
+            Ok(Err(e)) => ActionResponse {
+                ok: false,
+                error: Some(e),
+            },
+            Err(_) => ActionResponse {
+                ok: false,
+                error: Some("Internal native panic".to_string()),
+            },
+        }
+    };
+    let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{\"ok\":false}".to_string());
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativePlayStandaloneTestTone(
+    mut env: JNIEnv,
+    _class: JClass,
+    peer_json: JString,
+    mode_str: JString,
+    jitter_ms: jint,
+    bitrate_kbps: jint,
+) -> jstring {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw_peer = get_string(&mut env, &peer_json)?;
+        let raw_mode = get_string(&mut env, &mode_str)?;
+        let peer: PeerRecord =
+            serde_json::from_str(&raw_peer).map_err(|e| format!("Invalid peer JSON: {e}"))?;
+        let mode = parse_transport_mode(&raw_mode);
+        let jitter = jitter_ms.clamp(10, 120) as u16;
+        let bitrate = bitrate_kbps.clamp(64, 320) as u16;
+        play_standalone_test_tone_sync(peer, mode, jitter, bitrate)
+    }));
+
+    let payload = match res {
+        Ok(Ok(())) => ActionResponse {
+            ok: true,
+            error: None,
+        },
+        Ok(Err(e)) => ActionResponse {
+            ok: false,
+            error: Some(e),
+        },
+        Err(_) => ActionResponse {
+            ok: false,
+            error: Some("Internal native panic during test tone".to_string()),
+        },
+    };
+    let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{\"ok\":false}".to_string());
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeGetTelemetryJson(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    let telem = if handle == 0 {
+        AndroidTelemetry::default()
+    } else {
+        catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: handle points to a live SenderEngine owned by SoundPipeService.
+            let engine = unsafe { &*(handle as *const SenderEngine) };
+            engine.telemetry()
+        }))
+        .unwrap_or_default()
+    };
+    let json = serde_json::to_string(&telem).unwrap_or_else(|_| "{}".to_string());
+    to_jstring(&env, &json)
+}

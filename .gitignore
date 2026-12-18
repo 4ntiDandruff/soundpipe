@@ -4,3 +4,5 @@
 *.swp
 .DS_Store
 apps/desktop/src-tauri/gen/
+apps/android-sender/build/
+apps/android-sender/libs/

@@ -1,0 +1,23 @@
+[package]
+name = "soundpipe-android-jni"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "soundpipe_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soundpipe-proto = { workspace = true }
+soundpipe-dsp = { workspace = true }
+jni = "0.21"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+hex = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+soundpipe-daemon = { workspace = true }

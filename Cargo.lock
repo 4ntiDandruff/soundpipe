@@ -3138,6 +3138,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "soundpipe-android-jni"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "jni",
+ "serde",
+ "serde_json",
+ "soundpipe-daemon",
+ "soundpipe-dsp",
+ "soundpipe-proto",
+ "tokio",
+]
+
+[[package]]
 name = "soundpipe-ctl"
 version = "0.1.0"
 dependencies = [

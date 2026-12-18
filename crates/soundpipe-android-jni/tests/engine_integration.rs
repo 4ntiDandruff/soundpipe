@@ -1,0 +1,130 @@
+#![cfg(target_os = "linux")]
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use soundpipe_android::engine::{
+    pair_with_receiver_sync, play_standalone_test_tone_sync, SenderEngine,
+};
+use soundpipe_daemon::net_control::{KeepaliveConfig, ReceiverControlServer};
+use soundpipe_daemon::net_media::UdpMediaReceiver;
+use soundpipe_daemon::state::DaemonState;
+use soundpipe_proto::config::{save_config_atomic, AppConfig};
+use soundpipe_proto::ipc::TransportMode;
+
+#[test]
+fn test_android_pair_stream_and_standalone_test_tone_against_real_receiver() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("runtime");
+
+    let tmp_dir = std::env::temp_dir().join(format!("sp-android-it-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).expect("mkdir tmp");
+
+    let cfg = AppConfig {
+        device_name: "bench-receiver".to_string(),
+        ..AppConfig::default()
+    };
+    save_config_atomic(&tmp_dir.join("config.toml"), &cfg).expect("save cfg");
+    let state = DaemonState::new(tmp_dir.clone()).expect("DaemonState::new");
+
+    let (ctrl_addr, pin, _udp_rx, _ctrl_srv) = rt.block_on(async {
+        let udp_rx = UdpMediaReceiver::bind(
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+            Arc::clone(&state.sessions),
+            Arc::clone(&state.mixer),
+        )
+        .await
+        .expect("udp bind");
+        let media_port = udp_rx.local_addr().port();
+        let ctrl_srv = ReceiverControlServer::bind(
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+            media_port,
+            state.clone(),
+            KeepaliveConfig::default(),
+        )
+        .await
+        .expect("ctrl bind");
+        let pin = state
+            .start_pairing(Duration::from_secs(60))
+            .await
+            .pin
+            .expect("pin");
+        (ctrl_srv.local_addr(), pin, udp_rx, ctrl_srv)
+    });
+
+    // 1. Pair using real SPAKE2 6-digit PIN
+    let peer = pair_with_receiver_sync(&ctrl_addr.to_string(), &pin, "Android-Phone")
+        .expect("SPAKE2 pairing must succeed");
+    assert_eq!(peer.name, "bench-receiver");
+
+    // 2. Start live LAN PCM session and push mono mic PCM16 audio
+    let mut engine = SenderEngine::start(peer.clone(), TransportMode::LanPcm, 15, 160)
+        .expect("SenderEngine start");
+
+    let mut connected = false;
+    for _ in 0..40 {
+        if engine.telemetry().connected {
+            connected = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        connected,
+        "Android SenderEngine must connect to ReceiverControlServer"
+    );
+
+    // Push 100 ms of 440 Hz sine wave in mono (channels=1) at ~-12 dBFS
+    let mut mono = Vec::with_capacity(4800);
+    for i in 0..4800 {
+        let v = (0.25 * (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / 48000.0)).sin() * 32767.0)
+            as i16;
+        mono.push(v);
+    }
+    let queued = engine.push_pcm16(&mono, 1);
+    assert_eq!(queued, 20);
+
+    std::thread::sleep(Duration::from_millis(180));
+    let telem = engine.telemetry();
+    assert!(
+        telem.frames_sent >= 16,
+        "expected >=16 frames sent, got {}",
+        telem.frames_sent
+    );
+    assert!(
+        telem.rms_l_db > -20.0 && telem.rms_r_db > -20.0,
+        "expected audible L/R RMS: {:?}",
+        telem
+    );
+    assert_eq!(telem.clipped_samples, 0);
+
+    // Pull mixed audio on receiver and confirm non-silent stereo arrived
+    let mut out = vec![0.0f32; 480];
+    let mut max_rx = 0.0f32;
+    for _ in 0..10 {
+        state.mixer.lock().expect("mixer").mix_block(&mut out);
+        for &s in &out {
+            max_rx = max_rx.max(s.abs());
+        }
+    }
+    assert!(
+        max_rx > 0.1,
+        "receiver mixer must receive audible audio, max={max_rx}"
+    );
+
+    // Trigger live test tone while streaming
+    engine.trigger_test_tone().expect("live test tone");
+    std::thread::sleep(Duration::from_millis(120));
+    engine.stop();
+
+    // 3. Verify standalone one-shot test tone works over WanOpus even when not streaming
+    play_standalone_test_tone_sync(peer, TransportMode::WanOpus, 40, 160)
+        .expect("standalone WanOpus test tone must succeed");
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

@@ -5,6 +5,7 @@ members = [
     "crates/soundpipe-dsp",
     "crates/soundpipe-daemon",
     "crates/soundpipe-ctl",
+    "crates/soundpipe-android-jni",
     "apps/desktop/src-tauri",
 ]
 
