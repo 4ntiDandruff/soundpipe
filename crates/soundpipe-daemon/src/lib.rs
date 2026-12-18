@@ -1,9 +1,27 @@
+pub mod bluez_guard;
 pub mod discovery;
+pub mod gain_guard;
 pub mod net_control;
 pub mod net_media;
+pub mod pw_receiver;
+pub mod pw_sender;
 pub mod state;
 
 use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum AudioError {
+    #[error("self-loop routing blocked: receiver cannot target soundpipe_out")]
+    SelfLoopBlocked,
+    #[error("pipewire error: {0}")]
+    PipeWire(String),
+    #[error("dbus error: {0}")]
+    Dbus(String),
+    #[error("config not found: {0}")]
+    ConfigNotFound(String),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+}
 
 #[derive(Debug, Error)]
 pub enum DaemonError {
@@ -11,6 +29,8 @@ pub enum DaemonError {
     Proto(#[from] soundpipe_proto::ProtoError),
     #[error("dsp error: {0}")]
     Dsp(#[from] soundpipe_dsp::DspError),
+    #[error("audio error: {0}")]
+    Audio(#[from] AudioError),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("pairing failed: {0}")]

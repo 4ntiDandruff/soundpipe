@@ -30,3 +30,6 @@ hex = "0.4"
 uuid = { version = "1", features = ["v4", "serde"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal", "process"] }
 mdns-sd = "0.13"
+pipewire = { version = "0.9", features = ["v0_3_49"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+futures-util = "0.3"
