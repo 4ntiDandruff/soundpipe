@@ -15,7 +15,7 @@ use soundpipe_proto::ipc::{
     DaemonRole, GainGuardAlert, IpcRequest, IpcResponse, PublicPeer, TelemetryTick, TransportMode,
 };
 use soundpipe_proto::packet::{LAN_PCM_FRAME_SAMPLES, SAMPLE_RATE};
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex, Notify};
 use tokio::task::JoinHandle;
 
 use crate::bluez_guard::{
@@ -60,6 +60,7 @@ struct LiveSender {
     cancel_tx: watch::Sender<bool>,
     frame_samples: usize,
     test_overlay: Arc<StdMutex<VecDeque<Vec<f32>>>>,
+    test_notify: Arc<Notify>,
     task: JoinHandle<()>,
 }
 
@@ -454,7 +455,9 @@ impl DaemonRuntime {
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let test_overlay = Arc::new(StdMutex::new(VecDeque::<Vec<f32>>::new()));
+        let test_notify = Arc::new(Notify::new());
         let overlay_bg = test_overlay.clone();
+        let notify_bg = test_notify.clone();
         let st = self.state.clone();
         let peer_clone = peer.clone();
 
@@ -525,44 +528,86 @@ impl DaemonRuntime {
                 }
 
                 let mut frame_counter = 0u32;
+                let frame_dur = Duration::from_millis(if frame_samples <= 240 { 5 } else { 10 });
+                let mut idle_pace = tokio::time::interval(frame_dur);
+                idle_pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
                 loop {
-                    tokio::select! {
-                        biased;
-                        _ = cancel_rx.changed() => {
-                            if *cancel_rx.borrow() {
-                                ctrl.shutdown();
-                                return;
-                            }
-                        }
-                        chunk_opt = frame_rx.recv() => {
-                            let Some(mut chunk) = chunk_opt else {
-                                ctrl.shutdown();
-                                return;
-                            };
-                            if ctrl.is_finished() {
-                                break;
-                            }
-                            if let Ok(mut q) = overlay_bg.lock() {
-                                if let Some(tone) = q.pop_front() {
-                                    for (dst, &src) in chunk.iter_mut().zip(tone.iter()) {
-                                        *dst = (*dst + src).clamp(-1.0, 1.0);
-                                    }
+                    let has_test = overlay_bg.lock().map(|q| !q.is_empty()).unwrap_or(false);
+                    let mut out_chunk: Option<Vec<f32>> = None;
+
+                    if has_test {
+                        tokio::select! {
+                            biased;
+                            _ = cancel_rx.changed() => {
+                                if *cancel_rx.borrow() {
+                                    ctrl.shutdown();
+                                    return;
                                 }
                             }
-                            if udp.send_pcm_frame(&chunk).await.is_err() {
-                                break;
+                            chunk_opt = frame_rx.recv() => {
+                                let Some(mut chunk) = chunk_opt else {
+                                    ctrl.shutdown();
+                                    return;
+                                };
+                                if let Ok(mut q) = overlay_bg.lock() {
+                                    if let Some(tone) = q.pop_front() {
+                                        for (dst, &src) in chunk.iter_mut().zip(tone.iter()) {
+                                            *dst = (*dst + src).clamp(-1.0, 1.0);
+                                        }
+                                    }
+                                }
+                                idle_pace.reset();
+                                out_chunk = Some(chunk);
                             }
-                            frame_counter = frame_counter.wrapping_add(1);
-                            if frame_counter.is_multiple_of(8) {
-                                let lv = meter.process_interleaved(&chunk);
-                                let mut guard = st.inner.write().await;
-                                guard.sender_telemetry.mixer_rms_l_db = lv.rms_l_db;
-                                guard.sender_telemetry.mixer_rms_r_db = lv.rms_r_db;
-                                guard.sender_telemetry.mixer_peak_l_db = lv.peak_l_db;
-                                guard.sender_telemetry.mixer_peak_r_db = lv.peak_r_db;
-                                guard.sender_telemetry.clipped_samples = meter.total_clipped;
+                            // PipeWire suspends idle Audio/Sink when no app plays; pace test tone directly
+                            _ = idle_pace.tick() => {
+                                if let Ok(mut q) = overlay_bg.lock() {
+                                    out_chunk = q.pop_front();
+                                }
                             }
                         }
+                    } else {
+                        tokio::select! {
+                            biased;
+                            _ = cancel_rx.changed() => {
+                                if *cancel_rx.borrow() {
+                                    ctrl.shutdown();
+                                    return;
+                                }
+                            }
+                            _ = notify_bg.notified() => {
+                                idle_pace.reset();
+                                continue;
+                            }
+                            chunk_opt = frame_rx.recv() => {
+                                let Some(chunk) = chunk_opt else {
+                                    ctrl.shutdown();
+                                    return;
+                                };
+                                out_chunk = Some(chunk);
+                            }
+                        }
+                    }
+
+                    if ctrl.is_finished() {
+                        break;
+                    }
+                    let Some(chunk) = out_chunk else {
+                        continue;
+                    };
+                    if udp.send_pcm_frame(&chunk).await.is_err() {
+                        break;
+                    }
+                    frame_counter = frame_counter.wrapping_add(1);
+                    if frame_counter.is_multiple_of(4) {
+                        let lv = meter.process_interleaved(&chunk);
+                        let mut guard = st.inner.write().await;
+                        guard.sender_telemetry.mixer_rms_l_db = lv.rms_l_db;
+                        guard.sender_telemetry.mixer_rms_r_db = lv.rms_r_db;
+                        guard.sender_telemetry.mixer_peak_l_db = lv.peak_l_db;
+                        guard.sender_telemetry.mixer_peak_r_db = lv.peak_r_db;
+                        guard.sender_telemetry.clipped_samples = meter.total_clipped;
                     }
                 }
                 ctrl.shutdown();
@@ -573,7 +618,7 @@ impl DaemonRuntime {
             guard.sender_telemetry.connected = false;
         });
 
-        *self.sender.lock().await = Some(LiveSender { cancel_tx, frame_samples, test_overlay, task });
+        *self.sender.lock().await = Some(LiveSender { cancel_tx, frame_samples, test_overlay, test_notify, task });
         self.refresh_gain_guard().await;
         IpcResponse::State(Box::new(self.state.snapshot().await))
     }
@@ -606,11 +651,17 @@ impl DaemonRuntime {
                     "Connect to a receiver first to test the audio tunnel",
                 );
             };
-            let blocks = generate_test_tone_blocks(SAMPLE_RATE, live.frame_samples);
+            let mut blocks = generate_test_tone_blocks(SAMPLE_RATE, live.frame_samples);
+            // Append trailing silence frames so meters drop smoothly back to -inf when sink is idle
+            let silence = vec![0.0f32; live.frame_samples * 2];
+            for _ in 0..8 {
+                blocks.push(silence.clone());
+            }
             if let Ok(mut q) = live.test_overlay.lock() {
                 q.clear();
                 q.extend(blocks);
             }
+            live.test_notify.notify_one();
             return IpcResponse::Ok {
                 message: "Playing Left -> Right -> Stereo test tone over tunnel".into(),
             };
