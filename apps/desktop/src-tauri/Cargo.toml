@@ -1,0 +1,27 @@
+[package]
+name = "soundpipe-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "soundpipe_desktop"
+crate-type = ["lib"]
+
+[[bin]]
+name = "soundpipe"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+soundpipe-proto.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+
+[dev-dependencies]
+tempfile = "3"

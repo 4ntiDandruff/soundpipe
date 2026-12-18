@@ -5,6 +5,7 @@ members = [
     "crates/soundpipe-dsp",
     "crates/soundpipe-daemon",
     "crates/soundpipe-ctl",
+    "apps/desktop/src-tauri",
 ]
 
 [workspace.package]

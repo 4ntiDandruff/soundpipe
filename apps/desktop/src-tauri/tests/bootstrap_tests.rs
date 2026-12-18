@@ -1,0 +1,101 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+use soundpipe_desktop::ipc_client::{ensure_daemon_running, IpcClient};
+use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+use tempfile::tempdir;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixListener;
+
+#[tokio::test]
+async fn test_bootstrap_spawns_daemon_when_socket_missing() {
+    let dir = tempdir().unwrap();
+    let sock_path = dir.path().join("mock-soundpipe.sock");
+    let helper = dir.path().join("mock-daemon.py");
+
+    let script = r#"#!/usr/bin/env python3
+import os, socket, sys, time
+sock_path = sys.argv[sys.argv.index("--socket") + 1]
+time.sleep(0.08)
+if os.path.exists(sock_path):
+    os.unlink(sock_path)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(sock_path)
+s.listen(4)
+s.settimeout(2.0)
+try:
+    conn, _ = s.accept()
+    conn.close()
+except Exception:
+    pass
+finally:
+    s.close()
+    if os.path.exists(sock_path):
+        os.unlink(sock_path)
+"#;
+    fs::write(&helper, script).unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Missing socket -> spawns helper, waits until socket is connectable
+    ensure_daemon_running(&sock_path, &helper, Duration::from_secs(2))
+        .await
+        .expect("bootstrap must spawn mock daemon and wait for socket");
+
+    // Non-creating script must return descriptive Err within timeout
+    let bad_sock = dir.path().join("never-created.sock");
+    let noop = dir.path().join("noop.sh");
+    fs::write(&noop, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&noop, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let err = ensure_daemon_running(&bad_sock, &noop, Duration::from_millis(250))
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("never-created.sock") || err.contains("timeout") || err.contains("ready"),
+        "expected descriptive bootstrap error, got: {err}"
+    );
+}
+
+async fn spawn_mock_ipc_once(
+    sock_path: std::path::PathBuf,
+    reply_msg: &'static str,
+) -> tokio::task::JoinHandle<()> {
+    if sock_path.exists() {
+        let _ = fs::remove_file(&sock_path);
+    }
+    let listener = UnixListener::bind(&sock_path).unwrap();
+    tokio::spawn(async move {
+        if let Ok((stream, _)) = listener.accept().await {
+            let (rd, mut wr) = stream.into_split();
+            let mut reader = BufReader::new(rd);
+            let mut line = String::new();
+            if reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                let resp = IpcResponse::Ok {
+                    message: reply_msg.to_string(),
+                };
+                let payload = format!("{}\n", serde_json::to_string(&resp).unwrap());
+                let _ = wr.write_all(payload.as_bytes()).await;
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn test_ipc_client_reconnects_after_daemon_restart() {
+    let dir = tempdir().unwrap();
+    let sock_path = dir.path().join("restart.sock");
+
+    // Generation 1 mock daemon handles 1 request then shuts down
+    let t1 = spawn_mock_ipc_once(sock_path.clone(), "gen-1").await;
+    let client = IpcClient::new(sock_path.clone());
+    let r1 = client.call(&IpcRequest::StopPairing).await.unwrap();
+    assert!(matches!(r1, IpcResponse::Ok { ref message } if message == "gen-1"));
+    t1.await.unwrap();
+
+    // Generation 2 mock daemon binds fresh socket; client reconnects transparently
+    let t2 = spawn_mock_ipc_once(sock_path.clone(), "gen-2").await;
+    let r2 = client.call(&IpcRequest::StopPairing).await.unwrap();
+    assert!(matches!(r2, IpcResponse::Ok { ref message } if message == "gen-2"));
+    t2.await.unwrap();
+}

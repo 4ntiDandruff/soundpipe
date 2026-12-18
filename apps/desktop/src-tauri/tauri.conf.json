@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SoundPipe",
+  "version": "0.1.0",
+  "identifier": "id.megapass.soundpipe",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "SoundPipe",
+        "width": 960,
+        "height": 680,
+        "minWidth": 760,
+        "minHeight": 560,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "appimage"
+    ],
+    "category": "Utility",
+    "shortDescription": "Zero-bloat Linux multi-sender PipeWire audio tunnel",
+    "longDescription": "Stream lossless LAN PCM or Opus+FEC audio across Linux machines over LAN and Tailscale with SPAKE2 pairing, ChaCha20-Poly1305 encryption, Gain-Guard, and brickwall limiting.",
+    "icon": [
+      "../../../packaging/icons/32x32.png",
+      "../../../packaging/icons/128x128.png",
+      "../../../packaging/icons/256x256.png",
+      "../../../packaging/icons/icon.ico"
+    ]
+  }
+}
