@@ -112,6 +112,11 @@ input,
 select,
 textarea {
   font-size: 16px !important;
+  outline: none;
+}
+
+input:focus {
+  background-color: var(--bg-elevate-hi);
 }
 
 @keyframes sp-sheet-in {

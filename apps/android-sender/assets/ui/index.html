@@ -174,8 +174,8 @@
 
   <!-- Floating Status Toast -->
   <div x-show="toastText" x-cloak
-       class="fixed left-4 right-4 max-w-md mx-auto z-50 px-4 py-3 rounded-[14px] text-xs font-semibold text-center"
-       style="bottom: calc(16px + env(safe-area-inset-bottom));"
+       class="fixed left-5 right-5 max-w-md mx-auto z-50 px-4 py-2.5 rounded-[12px] text-xs font-semibold text-center pointer-events-none"
+       style="top: calc(64px + env(safe-area-inset-top));"
        :class="toastKind === 'bad' ? 'bg-badBg text-badInk' : 'bg-goodBg text-goodInk'"
        x-text="toastText"></div>
 
