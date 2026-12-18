@@ -1,0 +1,26 @@
+package id.web.megapass.soundpipe;
+
+public final class NativeBridge {
+    static {
+        System.loadLibrary("soundpipe_android");
+    }
+
+    private NativeBridge() {}
+
+    public static native String nativePair(String hostPort, String pin, String deviceName);
+
+    public static native long nativeStartSession(
+            String peerJson, String modeStr, int jitterMs, int bitrateKbps);
+
+    public static native void nativeStopSession(long handle);
+
+    public static native int nativePushPcm16(
+            long handle, short[] samples, int count, int channels);
+
+    public static native String nativeTriggerTestTone(long handle);
+
+    public static native String nativePlayStandaloneTestTone(
+            String peerJson, String modeStr, int jitterMs, int bitrateKbps);
+
+    public static native String nativeGetTelemetryJson(long handle);
+}

@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>SoundPipe</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script src="js/i18n.js" defer></script>
+  <script src="js/app.js" defer></script>
+  <script src="vendor/alpine.min.js" defer></script>
+</head>
+<body class="bg-canvas text-fg flex flex-col select-none" x-data="soundpipeApp()" x-init="init()">
+
+  <div class="w-full max-w-md mx-auto flex-1 flex flex-col px-5"
+       style="padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(14px, env(safe-area-inset-bottom));">
+
+    <!-- Calm Top Bar -->
+    <header class="h-12 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <svg class="w-5 h-5 fill-current text-fg shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+          <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+        </svg>
+        <span class="text-[16px] font-semibold tracking-tight text-fg truncate" x-text="t('app_name')"></span>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" @click="toggleLang()"
+                class="sp-btn min-h-11 min-w-11 px-2.5 rounded-[12px] bg-tile text-fg2 text-xs font-semibold uppercase tracking-wider"
+                x-text="lang.toUpperCase()"></button>
+        <button type="button" @click="toggleTheme()" :aria-label="theme === 'dark' ? t('theme_light') : t('theme_dark')"
+                class="sp-btn min-h-11 min-w-11 flex items-center justify-center rounded-[12px] bg-tile text-fg2">
+          <svg x-show="theme === 'dark'" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2.25a.75.75 0 0 1 .75.75v2.25a.75.75 0 0 1-1.5 0V3a.75.75 0 0 1 .75-.75ZM7.5 12a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0Zm11.394-5.834a.75.75 0 0 0-1.06-1.06l-1.591 1.59a.75.75 0 1 0 1.06 1.061l1.591-1.59ZM21.75 12a.75.75 0 0 1-.75.75h-2.25a.75.75 0 0 1 0-1.5H21a.75.75 0 0 1 .75.75Zm-3.916 6.894a.75.75 0 0 0 1.06-1.06l-1.59-1.591a.75.75 0 1 0-1.061 1.06l1.59 1.591ZM12 18a.75.75 0 0 1 .75.75V21a.75.75 0 0 1-1.5 0v-2.25A.75.75 0 0 1 12 18Zm-4.243-.697a.75.75 0 0 0-1.06-1.06l-1.591 1.59a.75.75 0 0 0 1.06 1.061l1.591-1.59ZM6 12a.75.75 0 0 1-.75.75H3a.75.75 0 0 1 0-1.5h2.25A.75.75 0 0 1 6 12ZM6.697 7.757a.75.75 0 0 0 1.06-1.06l-1.59-1.591a.75.75 0 0 0-1.061 1.06l1.59 1.591Z"/>
+          </svg>
+          <svg x-show="theme === 'light'" x-cloak class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M9.528 1.718a.75.75 0 0 1 .162.819A8.97 8.97 0 0 0 9 6a9 9 0 0 0 9 9 8.97 8.97 0 0 0 3.463-.69.75.75 0 0 1 .981.98 10.503 10.503 0 0 1-9.694 6.46c-5.799 0-10.5-4.7-10.5-10.5 0-4.368 2.667-8.112 6.46-9.694a.75.75 0 0 1 .818.162Z"/>
+          </svg>
+        </button>
+        <button type="button" @click="openDialog('about-dialog')" :aria-label="t('about_developer')"
+                class="sp-btn min-h-11 min-w-11 flex items-center justify-center rounded-[12px] bg-tile text-fg2">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12Zm8.706-1.442c1.146-.573 2.437.463 2.126 1.706l-.709 2.836.042-.02a.75.75 0 0 1 .67 1.34l-.04.022c-1.147.573-2.438-.463-2.127-1.706l.71-2.836-.042.02a.75.75 0 1 1-.671-1.34l.041-.022ZM12 9a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Z"/>
+          </svg>
+        </button>
+        <button type="button" @click="openDialog('settings-dialog')" :aria-label="t('settings')"
+                class="sp-btn min-h-11 min-w-11 flex items-center justify-center rounded-[12px] bg-tile text-fg2">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M11.078 2.25c-.917 0-1.699.663-1.85 1.567L9.05 4.889c-.02.12-.115.26-.297.348a7.493 7.493 0 0 0-.986.57c-.166.115-.334.126-.45.083L6.3 5.508a1.875 1.875 0 0 0-2.282.819l-.922 1.597a1.875 1.875 0 0 0 .432 2.385l.84.692c.095.078.17.229.154.43a7.598 7.598 0 0 0 0 1.139c.015.2-.059.352-.153.43l-.841.692a1.875 1.875 0 0 0-.432 2.385l.922 1.597a1.875 1.875 0 0 0 2.282.818l1.019-.382c.115-.043.283-.031.45.082.312.214.641.405.985.57.182.088.277.228.297.35l.178 1.071c.151.904.933 1.567 1.85 1.567h1.844c.916 0 1.699-.663 1.85-1.567l.178-1.072c.02-.12.114-.26.297-.349.344-.165.673-.356.985-.57.167-.114.335-.125.45-.082l1.02.382a1.875 1.875 0 0 0 2.28-.819l.923-1.597a1.875 1.875 0 0 0-.432-2.385l-.84-.692c-.095-.078-.17-.229-.154-.43a7.614 7.614 0 0 0 0-1.139c-.016-.2.059-.352.153-.43l.84-.692c.708-.582.891-1.59.433-2.385l-.922-1.597a1.875 1.875 0 0 0-2.282-.818l-1.02.382c-.114.043-.282.031-.449-.083a7.49 7.49 0 0 0-.985-.57c-.183-.087-.277-.227-.297-.348l-.179-1.072a1.875 1.875 0 0 0-1.85-1.567h-1.843ZM12 15.75a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5Z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Hero Zone -->
+    <main class="flex-1 flex flex-col items-center justify-center min-h-0 py-2">
+      <h1 class="text-[24px] font-semibold tracking-tight text-fg text-center" x-text="t('you_are_sender')"></h1>
+      <p class="mt-1 text-[13px] text-fg2 text-center truncate max-w-full" x-text="heroSubtitle()"></p>
+
+      <!-- Central Circular Start/Stop Button with Dual Translucent Breathing Rings -->
+      <div class="relative my-5 w-[196px] h-[196px] flex items-center justify-center shrink-0">
+        <div x-show="streaming" x-cloak
+             class="sp-breathe-outer absolute inset-0 rounded-full bg-powerActive pointer-events-none"></div>
+        <div x-show="streaming" x-cloak
+             class="sp-breathe-inner absolute inset-3 rounded-full bg-powerActive pointer-events-none"></div>
+        <div x-show="!streaming"
+             class="absolute inset-3 rounded-full bg-powerRing pointer-events-none"></div>
+
+        <button type="button" @click="togglePower()"
+                class="sp-power-btn relative z-10 w-[148px] h-[148px] rounded-full flex flex-col items-center justify-center gap-1.5"
+                :class="streaming ? 'bg-powerActive text-powerActiveInk' : 'bg-powerIdle text-fg'">
+          <svg x-show="!streaming" class="w-9 h-9 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.25a.75.75 0 0 1 .75.75v9a.75.75 0 0 1-1.5 0V3a.75.75 0 0 1 .75-.75ZM6.166 5.106a.75.75 0 0 1 0 1.06 8.25 8.25 0 1 0 11.668 0 .75.75 0 1 1 1.06-1.06c3.808 3.807 3.808 9.98 0 13.788-3.807 3.808-9.98 3.808-13.788 0-3.808-3.807-3.808-9.98 0-13.788a.75.75 0 0 1 1.06 0Z"/>
+          </svg>
+          <svg x-show="streaming" x-cloak class="w-9 h-9 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M4.5 7.5a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9Z"/>
+          </svg>
+          <span class="text-[15px] font-semibold tracking-tight"
+                x-text="streaming ? t('btn_stop') : t('btn_start')"></span>
+        </button>
+      </div>
+
+      <!-- Source Mode Pill Switcher (Media | Mic) -->
+      <div class="w-[216px] p-1.5 rounded-[16px] bg-tile relative grid grid-cols-2 shrink-0">
+        <div class="sp-seg-thumb absolute top-1.5 bottom-1.5 left-1.5 w-[calc(50%-6px)] rounded-[10px] bg-elevateHi"
+             :style="sourceMode === 'mic' ? 'transform: translateX(100%)' : 'transform: translateX(0)'"></div>
+        <button type="button" @click="setSourceMode('media')"
+                class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                :class="sourceMode === 'media' ? 'text-fg' : 'text-fg2'">
+          <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M19.952 1.651a.75.75 0 0 1 .298.599V16.303a3 3 0 0 1-2.176 2.884l-1.32.377a2.553 2.553 0 1 1-1.403-4.909l2.311-.66a1.5 1.5 0 0 0 1.088-1.442V6.994l-9 2.572v9.737a3 3 0 0 1-2.176 2.884l-1.32.377a2.553 2.553 0 1 1-1.402-4.909l2.31-.66a1.5 1.5 0 0 0 1.088-1.442V5.25a.75.75 0 0 1 .544-.721l10.5-3a.75.75 0 0 1 .658.122Z"/>
+          </svg>
+          <span x-text="t('source_media')"></span>
+        </button>
+        <button type="button" @click="setSourceMode('mic')"
+                class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                :class="sourceMode === 'mic' ? 'text-fg' : 'text-fg2'">
+          <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8.25 4.5a3.75 3.75 0 1 1 7.5 0v8.25a3.75 3.75 0 1 1-7.5 0V4.5Z"/>
+            <path d="M6 10.5a.75.75 0 0 1 .75.75v1.5a5.25 5.25 0 1 0 10.5 0v-1.5a.75.75 0 0 1 1.5 0v1.5a6.751 6.751 0 0 1-6 6.709v2.291h3a.75.75 0 0 1 0 1.5h-7.5a.75.75 0 0 1 0-1.5h3v-2.291a6.751 6.751 0 0 1-6-6.709v-1.5A.75.75 0 0 1 6 10.5Z"/>
+          </svg>
+          <span x-text="t('source_mic')"></span>
+        </button>
+      </div>
+    </main>
+
+    <!-- Bottom Thumb Controls -->
+    <section class="shrink-0 space-y-2.5">
+      <!-- Live L/R Signal Strip -->
+      <div class="rounded-[18px] bg-tile px-4 py-3 space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-fg2" x-text="t('signal_audio')"></span>
+          <span class="font-semibold"
+                :class="isSignalActive() ? 'text-goodInk' : 'text-fg3'"
+                x-text="isSignalActive() ? t('signal_active') : t('signal_quiet')"></span>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono text-fg3 w-3">L</span>
+            <div class="sp-meter-track flex-1">
+              <div class="sp-meter-fill"
+                   :style="`width:${meterWidth(telemetry.rms_l_db)};background:${meterFill(telemetry.rms_l_db)}`"></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono text-fg3 w-3">R</span>
+            <div class="sp-meter-track flex-1">
+              <div class="sp-meter-fill"
+                   :style="`width:${meterWidth(telemetry.rms_r_db)};background:${meterFill(telemetry.rms_r_db)}`"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Receiver + Mode + Test Sound Card -->
+      <div class="rounded-[20px] bg-tile p-3 space-y-2">
+        <button type="button" @click="openReceiverSheet()"
+                class="sp-btn w-full min-h-12 px-3.5 rounded-[12px] bg-elevate flex items-center justify-between gap-2 text-left">
+          <div class="min-w-0">
+            <div class="text-xs text-fg3" x-text="t('target_receiver')"></div>
+            <div class="text-[14px] font-semibold text-fg truncate"
+                 x-text="selectedPeer() ? selectedPeer().name : t('select_receiver')"></div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span x-show="selectedPeer()" x-cloak class="text-xs font-mono text-fg3"
+                  x-text="selectedPeer() ? selectedPeer().last_addr : ''"></span>
+            <svg class="w-4 h-4 fill-current text-fg2" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
+            </svg>
+          </div>
+        </button>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" @click="setTransportMode('lan_pcm')"
+                  class="sp-btn min-h-11 px-3 rounded-[12px] text-xs font-semibold truncate"
+                  :class="transportMode === 'lan_pcm' ? 'bg-ctaBg text-ctaInk' : 'bg-elevate text-fg2'"
+                  x-text="t('mode_lan')"></button>
+          <button type="button" @click="setTransportMode('wan_opus')"
+                  class="sp-btn min-h-11 px-3 rounded-[12px] text-xs font-semibold truncate"
+                  :class="transportMode === 'wan_opus' ? 'bg-ctaBg text-ctaInk' : 'bg-elevate text-fg2'"
+                  x-text="t('mode_wan')"></button>
+        </div>
+
+        <button type="button" @click="runTestSound()" :disabled="testing"
+                class="sp-btn w-full min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[13px] font-semibold flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M10.5 3.75a.75.75 0 0 0-1.264-.546L5.203 7H2.667a.75.75 0 0 0-.7.48A6.985 6.985 0 0 0 1.5 10c0 .887.165 1.737.468 2.52.111.29.39.48.7.48h2.535l4.033 3.796a.75.75 0 0 0 1.264-.546V3.75ZM16.45 5.05a.75.75 0 0 0-1.06 1.061 5.5 5.5 0 0 1 0 7.778.75.75 0 0 0 1.06 1.06 7 7 0 0 0 0-9.899Z"/>
+          </svg>
+          <span x-text="testing ? t('test_playing') : t('test_sound')"></span>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Floating Status Toast -->
+  <div x-show="toastText" x-cloak
+       class="fixed left-4 right-4 max-w-md mx-auto z-50 px-4 py-3 rounded-[14px] text-xs font-semibold text-center"
+       style="bottom: calc(16px + env(safe-area-inset-bottom));"
+       :class="toastKind === 'bad' ? 'bg-badBg text-badInk' : 'bg-goodBg text-goodInk'"
+       x-text="toastText"></div>
+
+  <!-- Receiver Picker Bottom Sheet -->
+  <dialog id="receiver-dialog">
+    <div class="p-5 space-y-4 overflow-y-auto max-h-[82dvh]" style="padding-bottom: max(20px, env(safe-area-inset-bottom));">
+      <div class="w-10 h-1 rounded-full bg-elevateHi mx-auto"></div>
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-[17px] font-semibold text-fg" x-text="t('sheet_receivers')"></h2>
+        <button type="button" @click="closeDialog('receiver-dialog')"
+                class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevate text-fg2 text-xs font-semibold"
+                x-text="t('close')"></button>
+      </div>
+
+      <div class="space-y-2">
+        <div class="text-xs font-semibold uppercase tracking-wider text-fg3" x-text="t('paired_devices')"></div>
+        <template x-if="peers.length === 0">
+          <p class="p-3.5 rounded-[12px] bg-elevate text-xs text-fg2" x-text="t('no_paired')"></p>
+        </template>
+        <template x-for="peer in peers" :key="peer.peer_id">
+          <button type="button" @click="selectPeer(peer.peer_id)"
+                  class="sp-btn w-full min-h-12 px-4 rounded-[12px] flex items-center justify-between gap-2 text-left"
+                  :class="peer.peer_id === selectedPeerId ? 'bg-ctaBg text-ctaInk' : 'bg-elevate text-fg'">
+            <span class="text-[14px] font-semibold truncate" x-text="peer.name"></span>
+            <span class="text-xs font-mono opacity-80 shrink-0" x-text="peer.last_addr"></span>
+          </button>
+        </template>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-fg3" x-text="t('discovered_lan')"></span>
+          <button type="button" @click="bridge() && bridge().refreshDiscovery && bridge().refreshDiscovery()"
+                  class="sp-btn min-h-11 px-3 rounded-[10px] bg-elevate text-fg2 text-xs font-semibold"
+                  x-text="t('refresh_scan')"></button>
+        </div>
+        <template x-if="unpairedDiscovered().length === 0">
+          <p class="p-3.5 rounded-[12px] bg-elevate text-xs text-fg3" x-text="t('no_discovered')"></p>
+        </template>
+        <template x-for="srv in unpairedDiscovered()" :key="srv.addr + ':' + srv.control_port">
+          <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[14px] font-semibold text-fg truncate" x-text="srv.name"></div>
+              <div class="text-xs font-mono text-fg3" x-text="srv.addr + ':' + srv.control_port"></div>
+            </div>
+            <button type="button" @click="openPairSheet(srv.addr + ':' + srv.control_port)"
+                    class="sp-btn min-h-11 px-4 rounded-[10px] bg-ctaBg text-ctaInk text-xs font-semibold shrink-0"
+                    x-text="t('pair_btn')"></button>
+          </div>
+        </template>
+      </div>
+
+      <button type="button" @click="openPairSheet('')"
+              class="sp-btn w-full min-h-12 px-4 rounded-[14px] bg-ctaBg text-ctaInk text-[14px] font-semibold"
+              x-text="t('add_new_receiver')"></button>
+    </div>
+  </dialog>
+
+  <!-- Pair Receiver Bottom Sheet -->
+  <dialog id="pair-dialog">
+    <form @submit.prevent="submitPair()" class="p-5 space-y-4" style="padding-bottom: max(20px, env(safe-area-inset-bottom));">
+      <div class="w-10 h-1 rounded-full bg-elevateHi mx-auto"></div>
+      <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pair_title')"></h2>
+      <p class="text-[13px] text-fg2 leading-relaxed" x-text="t('dialog_pair_hint')"></p>
+
+      <label class="block space-y-1.5">
+        <span class="text-xs text-fg3" x-text="t('field_host')"></span>
+        <input type="text" required placeholder="192.0.2.10:47100"
+               class="w-full min-h-12 px-4 rounded-[12px] bg-elevate text-fg font-mono"
+               x-model="pairAddr">
+      </label>
+
+      <label class="block space-y-1.5">
+        <span class="text-xs text-fg3" x-text="t('field_pin')"></span>
+        <input type="text" required maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="000000"
+               class="w-full min-h-12 px-4 rounded-[12px] bg-elevate text-fg font-mono tracking-[0.25em] text-center tabular-nums"
+               x-model="pairPin">
+      </label>
+
+      <p x-show="pairError" x-cloak class="p-3 rounded-[12px] bg-badBg text-badInk text-xs font-medium" x-text="pairError"></p>
+
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button type="button" @click="closeDialog('pair-dialog')"
+                class="sp-btn min-h-12 px-4 rounded-[12px] bg-elevate text-fg2 text-[14px] font-medium"
+                x-text="t('cancel')"></button>
+        <button type="submit" :disabled="pairBusy"
+                class="sp-btn min-h-12 px-4 rounded-[12px] bg-ctaBg text-ctaInk text-[14px] font-semibold"
+                x-text="pairBusy ? t('pairing_busy') : t('confirm_pair')"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings & Details Bottom Sheet -->
+  <dialog id="settings-dialog">
+    <div class="p-5 space-y-4 overflow-y-auto max-h-[82dvh]" style="padding-bottom: max(20px, env(safe-area-inset-bottom));">
+      <div class="w-10 h-1 rounded-full bg-elevateHi mx-auto"></div>
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-[17px] font-semibold text-fg" x-text="t('drawer_title')"></h2>
+        <button type="button" @click="closeDialog('settings-dialog')"
+                class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevate text-fg2 text-xs font-semibold"
+                x-text="t('close')"></button>
+      </div>
+
+      <!-- Telemetry -->
+      <div class="p-3.5 rounded-[16px] bg-elevate space-y-2">
+        <div class="text-xs font-semibold uppercase tracking-wider text-fg3" x-text="t('tech_stats')"></div>
+        <div class="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
+          <div class="p-2.5 rounded-[10px] bg-tile">
+            <div class="text-fg3" x-text="t('meter_rms')"></div>
+            <div class="text-fg font-semibold mt-0.5" x-text="fmtDb(telemetry.rms_l_db) + ' dB'"></div>
+          </div>
+          <div class="p-2.5 rounded-[10px] bg-tile">
+            <div class="text-fg3" x-text="t('meter_frames')"></div>
+            <div class="text-fg font-semibold mt-0.5" x-text="telemetry.frames_sent"></div>
+          </div>
+          <div class="p-2.5 rounded-[10px] bg-tile">
+            <div class="text-fg3" x-text="t('meter_clips')"></div>
+            <div class="font-semibold mt-0.5"
+                 :class="telemetry.clipped_samples > 0 ? 'text-badInk' : 'text-goodInk'"
+                 x-text="telemetry.clipped_samples"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Battery Optimization -->
+      <div class="p-3.5 rounded-[16px] bg-elevate space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-[14px] font-semibold text-fg" x-text="t('bg_resilience')"></div>
+            <div class="text-xs text-fg2" x-text="t('battery_hint')"></div>
+          </div>
+          <span x-show="batteryUnrestricted" x-cloak class="text-xs font-semibold text-goodInk shrink-0"
+                x-text="t('battery_unrestricted')"></span>
+        </div>
+        <button type="button" x-show="!batteryUnrestricted" @click="requestBatteryExemption()"
+                class="sp-btn w-full min-h-11 px-4 rounded-[10px] bg-ctaBg text-ctaInk text-xs font-semibold"
+                x-text="t('battery_action')"></button>
+      </div>
+
+      <!-- Sliders -->
+      <div class="p-3.5 rounded-[16px] bg-elevate space-y-2">
+        <div class="text-xs font-semibold uppercase tracking-wider text-fg3" x-text="t('preferences')"></div>
+        <div>
+          <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('lan_buffer')"></span><span class="font-mono text-fg" x-text="lanBufferMs + ' ms'"></span></div>
+          <input type="range" min="10" max="40" step="5" class="sp-slider" x-model.number="lanBufferMs" @change="syncPrefs()">
+        </div>
+        <div>
+          <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('wan_buffer')"></span><span class="font-mono text-fg" x-text="wanBufferMs + ' ms'"></span></div>
+          <input type="range" min="20" max="80" step="5" class="sp-slider" x-model.number="wanBufferMs" @change="syncPrefs()">
+        </div>
+        <div>
+          <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('opus_bitrate')"></span><span class="font-mono text-fg" x-text="wanBitrateKbps + ' kbps'"></span></div>
+          <input type="range" min="96" max="256" step="32" class="sp-slider" x-model.number="wanBitrateKbps" @change="syncPrefs()">
+        </div>
+      </div>
+
+      <!-- Paired Receivers with Direct-Action Revoke + Inline Undo -->
+      <div class="space-y-2">
+        <div class="text-xs font-semibold uppercase tracking-wider text-fg3" x-text="t('paired_devices')"></div>
+        <div x-show="undoPeer" x-cloak class="p-3 rounded-[12px] bg-warnBg text-warnInk flex items-center justify-between gap-2 text-xs font-semibold">
+          <span x-text="t('peer_revoked') + ' ' + (undoPeer ? undoPeer.name : '')"></span>
+          <button type="button" @click="restoreUndoPeer()"
+                  class="sp-btn min-h-11 px-3 rounded-[8px] bg-tile text-fg text-xs font-semibold"
+                  x-text="t('undo')"></button>
+        </div>
+        <template x-for="peer in peers" :key="peer.peer_id">
+          <div class="p-3 rounded-[12px] bg-elevate flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[14px] font-semibold text-fg truncate" x-text="peer.name"></div>
+              <div class="text-xs font-mono text-fg3" x-text="peer.last_addr + ':' + peer.control_port"></div>
+            </div>
+            <button type="button" @click="revokePeer(peer)"
+                    class="sp-btn min-h-11 px-3.5 rounded-[10px] bg-badBg text-badInk text-xs font-semibold shrink-0"
+                    x-text="t('revoke')"></button>
+          </div>
+        </template>
+      </div>
+
+      <!-- Developer Credit Row -->
+      <button type="button" @click="closeDialog('settings-dialog'); openDialog('about-dialog')"
+              class="sp-btn w-full min-h-12 px-4 rounded-[14px] bg-elevate flex items-center justify-between gap-2 text-left">
+        <div>
+          <div class="text-[13px] font-semibold text-fg" x-text="t('about_developer')"></div>
+          <div class="text-xs text-fg3" x-text="t('dev_name') + ' · ' + t('dev_site_label')"></div>
+        </div>
+        <svg class="w-4 h-4 fill-current text-fg2 shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"/>
+        </svg>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- About Developer Bottom Sheet -->
+  <dialog id="about-dialog">
+    <div class="p-5 space-y-4" style="padding-bottom: max(20px, env(safe-area-inset-bottom));">
+      <div class="w-10 h-1 rounded-full bg-elevateHi mx-auto"></div>
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <svg class="w-5 h-5 fill-current text-fg shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+            <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+          </svg>
+          <div>
+            <h2 class="text-[16px] font-semibold text-fg leading-tight" x-text="t('about_developer')"></h2>
+            <p class="text-xs font-mono text-fg3">SoundPipe Android 0.1.0 · MIT</p>
+          </div>
+        </div>
+        <button type="button" @click="closeDialog('about-dialog')"
+                class="sp-btn min-h-11 px-4 rounded-[12px] bg-elevate text-fg2 text-xs font-semibold"
+                x-text="t('close')"></button>
+      </div>
+
+      <div class="p-4 rounded-[16px] bg-elevate space-y-2">
+        <div class="text-[18px] font-semibold text-fg tracking-tight" x-text="t('dev_name')"></div>
+        <div class="text-[13px] font-medium text-fg2" x-text="t('dev_role')"></div>
+        <p class="text-xs text-fg3 leading-relaxed pt-0.5" x-text="t('dev_bio')"></p>
+      </div>
+
+      <button type="button" @click="openDeveloperPage()"
+              class="sp-btn w-full min-h-12 px-5 rounded-full bg-ctaBg text-ctaInk text-[14px] font-semibold flex items-center justify-center gap-2">
+        <span x-text="t('dev_visit_btn')"></span>
+        <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z"/>
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z"/>
+        </svg>
+      </button>
+    </div>
+  </dialog>
+
+</body>
+</html>

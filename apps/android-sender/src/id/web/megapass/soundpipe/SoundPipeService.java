@@ -1,0 +1,501 @@
+package id.web.megapass.soundpipe;
+
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONObject;
+
+public final class SoundPipeService extends Service {
+    public static final String ACTION_START = "id.web.megapass.soundpipe.ACTION_START";
+    public static final String ACTION_STOP = "id.web.megapass.soundpipe.ACTION_STOP";
+    public static final String ACTION_SWITCH_MIC = "id.web.megapass.soundpipe.ACTION_SWITCH_MIC";
+    public static final String ACTION_SWITCH_TRANSPORT =
+            "id.web.megapass.soundpipe.ACTION_SWITCH_TRANSPORT";
+
+    public static final String EXTRA_PEER_ID = "peer_id";
+    public static final String EXTRA_SOURCE_MODE = "source_mode";
+    public static final String EXTRA_TRANSPORT_MODE = "transport_mode";
+    public static final String EXTRA_RESULT_CODE = "result_code";
+    public static final String EXTRA_RESULT_DATA = "result_data";
+
+    private static final String CHANNEL_ID = "soundpipe_sender_live";
+    private static final int NOTIF_ID = 47101;
+
+    public interface Callback {
+        void onServiceStateChanged();
+
+        void onTelemetry(String telemetryJson);
+
+        void onServiceError(String message);
+    }
+
+    private static volatile SoundPipeService activeInstance;
+    private static volatile Callback uiCallback;
+
+    private final Object lock = new Object();
+    private final AudioCaptureEngine captureEngine = new AudioCaptureEngine();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private ScheduledExecutorService scheduler;
+    private ScheduledFuture<?> telemetryTask;
+
+    private PeerStore peerStore;
+    private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
+    private MediaProjection mediaProjection;
+    private MediaProjection.Callback projectionCallback;
+
+    private volatile long nativeHandle = 0;
+    private volatile boolean streaming = false;
+    private volatile String activePeerId = "";
+    private volatile String activePeerName = "";
+    private volatile String activeSourceMode = "media";
+    private volatile String activeTransportMode = "lan_pcm";
+
+    public static void setCallback(Callback cb) {
+        uiCallback = cb;
+    }
+
+    public static SoundPipeService getInstance() {
+        return activeInstance;
+    }
+
+    public static boolean isRunningStreaming() {
+        SoundPipeService s = activeInstance;
+        return s != null && s.streaming;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        activeInstance = this;
+        peerStore = new PeerStore(this);
+        scheduler = Executors.newSingleThreadScheduledExecutor();
+        ensureChannel();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopEverythingAndSelf();
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            stopEverythingAndSelf();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_SWITCH_MIC.equals(action)) {
+            switchToMicWhileStreaming();
+            return START_STICKY;
+        }
+        if (ACTION_SWITCH_TRANSPORT.equals(action)) {
+            String nextMode = intent.getStringExtra(EXTRA_TRANSPORT_MODE);
+            switchTransportWhileStreaming(nextMode);
+            return START_STICKY;
+        }
+        if (ACTION_START.equals(action)) {
+            handleStart(intent);
+            return START_STICKY;
+        }
+        return START_NOT_STICKY;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void handleStart(Intent intent) {
+        String peerId = intent.getStringExtra(EXTRA_PEER_ID);
+        String sourceMode = intent.getStringExtra(EXTRA_SOURCE_MODE);
+        String transportMode = intent.getStringExtra(EXTRA_TRANSPORT_MODE);
+        if (sourceMode == null) sourceMode = "media";
+        if (transportMode == null) transportMode = "lan_pcm";
+
+        JSONObject peer = peerStore.findPeer(peerId);
+        if (peer == null) {
+            notifyError("Select or pair a receiver first");
+            stopEverythingAndSelf();
+            return;
+        }
+
+        String peerName = peer.optString("name", "Receiver");
+        int fgsType =
+                "mic".equals(sourceMode)
+                        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        : ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+
+        // Android 14+ requires startForeground with matching FGS type BEFORE getMediaProjection().
+        try {
+            startForeground(NOTIF_ID, buildNotification(peerName, sourceMode), fgsType);
+        } catch (Exception e) {
+            notifyError("Foreground service start denied: " + e.getMessage());
+            stopEverythingAndSelf();
+            return;
+        }
+
+        synchronized (lock) {
+            stopCaptureAndSessionLocked(true);
+            acquireLocks();
+
+            int jitterMs =
+                    "wan_opus".equals(transportMode)
+                            ? peerStore.getWanBufferMs()
+                            : peerStore.getLanBufferMs();
+            int bitrateKbps = peerStore.getWanBitrateKbps();
+            long handle =
+                    NativeBridge.nativeStartSession(
+                            peer.toString(), transportMode, jitterMs, bitrateKbps);
+            if (handle == 0) {
+                notifyError("Failed to start native audio session");
+                releaseLocks();
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                return;
+            }
+            this.nativeHandle = handle;
+            this.activePeerId = peer.optString("peer_id", "");
+            this.activePeerName = peerName;
+            this.activeSourceMode = sourceMode;
+            this.activeTransportMode = transportMode;
+
+            try {
+                if ("mic".equals(sourceMode)) {
+                    captureEngine.startMic(
+                            this::onCapturedPcm16,
+                            msg -> {
+                                notifyError(msg);
+                                mainHandler.post(this::stopEverythingAndSelf);
+                            });
+                } else {
+                    int resultCode =
+                            intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
+                    Intent resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA);
+                    if (resultCode != Activity.RESULT_OK || resultData == null) {
+                        throw new IllegalStateException("Media capture permission missing");
+                    }
+                    MediaProjectionManager mpm =
+                            (MediaProjectionManager)
+                                    getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                    MediaProjection proj = mpm.getMediaProjection(resultCode, resultData);
+                    if (proj == null) {
+                        throw new IllegalStateException("MediaProjection token unavailable");
+                    }
+                    projectionCallback = new ProjectionStopCallback(this);
+                    // Android 14+ requires registering callback before starting capture.
+                    proj.registerCallback(projectionCallback, mainHandler);
+                    this.mediaProjection = proj;
+
+                    captureEngine.startMedia(
+                            proj,
+                            this::onCapturedPcm16,
+                            msg -> {
+                                notifyError(msg);
+                                mainHandler.post(this::stopEverythingAndSelf);
+                            });
+                }
+            } catch (Exception e) {
+                stopCaptureAndSessionLocked(true);
+                releaseLocks();
+                notifyError("Audio capture failed: " + e.getMessage());
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                return;
+            }
+
+            this.streaming = true;
+            startTelemetryLoop();
+        }
+        notifyStateChanged();
+    }
+
+    private void switchToMicWhileStreaming() {
+        synchronized (lock) {
+            if (!streaming || nativeHandle == 0) return;
+            try {
+                startForeground(
+                        NOTIF_ID,
+                        buildNotification(activePeerName, "mic"),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                captureEngine.stop();
+                releaseProjectionLocked();
+                captureEngine.startMic(
+                        this::onCapturedPcm16,
+                        msg -> {
+                            notifyError(msg);
+                            mainHandler.post(this::stopEverythingAndSelf);
+                        });
+                activeSourceMode = "mic";
+            } catch (Exception e) {
+                notifyError("Mic switch failed: " + e.getMessage());
+                stopEverythingAndSelf();
+                return;
+            }
+        }
+        notifyStateChanged();
+    }
+
+    private void switchTransportWhileStreaming(String nextMode) {
+        if (nextMode == null) return;
+        synchronized (lock) {
+            if (!streaming || nextMode.equals(activeTransportMode)) return;
+            JSONObject peer = peerStore.findPeer(activePeerId);
+            if (peer == null) return;
+
+            long oldHandle = nativeHandle;
+            nativeHandle = 0;
+            if (oldHandle != 0) {
+                NativeBridge.nativeStopSession(oldHandle);
+            }
+            int jitterMs =
+                    "wan_opus".equals(nextMode)
+                            ? peerStore.getWanBufferMs()
+                            : peerStore.getLanBufferMs();
+            long nextHandle =
+                    NativeBridge.nativeStartSession(
+                            peer.toString(), nextMode, jitterMs, peerStore.getWanBitrateKbps());
+            if (nextHandle == 0) {
+                notifyError("Failed to switch transport mode");
+                stopEverythingAndSelf();
+                return;
+            }
+            nativeHandle = nextHandle;
+            activeTransportMode = nextMode;
+        }
+        notifyStateChanged();
+    }
+
+    private void onCapturedPcm16(short[] samples, int count, int channels) {
+        long h = this.nativeHandle;
+        if (h != 0) {
+            NativeBridge.nativePushPcm16(h, samples, count, channels);
+        }
+    }
+
+    public String triggerLiveTestTone() {
+        long h = this.nativeHandle;
+        if (h == 0) {
+            return "{\"ok\":false,\"error\":\"Not connected\"}";
+        }
+        return NativeBridge.nativeTriggerTestTone(h);
+    }
+
+    public String latestTelemetryJson() {
+        long h = this.nativeHandle;
+        if (h == 0) {
+            return "{\"connected\":false,\"rms_l_db\":-120.0,\"rms_r_db\":-120.0,\"peak_l_db\":-120.0,\"peak_r_db\":-120.0,\"clipped_samples\":0,\"frames_sent\":0,\"latency_ms\":0.0}";
+        }
+        return NativeBridge.nativeGetTelemetryJson(h);
+    }
+
+    public boolean isConnected() {
+        try {
+            return new JSONObject(latestTelemetryJson()).optBoolean("connected", false);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void startTelemetryLoop() {
+        if (telemetryTask != null) {
+            telemetryTask.cancel(false);
+        }
+        telemetryTask =
+                scheduler.scheduleAtFixedRate(
+                        () -> {
+                            Callback cb = uiCallback;
+                            long h = this.nativeHandle;
+                            if (cb != null && h != 0) {
+                                cb.onTelemetry(NativeBridge.nativeGetTelemetryJson(h));
+                            }
+                        },
+                        100,
+                        120,
+                        TimeUnit.MILLISECONDS);
+    }
+
+    private void stopTelemetryLoop() {
+        if (telemetryTask != null) {
+            telemetryTask.cancel(false);
+            telemetryTask = null;
+        }
+    }
+
+    private void stopCaptureAndSessionLocked(boolean releaseProjection) {
+        stopTelemetryLoop();
+        captureEngine.stop();
+        if (releaseProjection) {
+            releaseProjectionLocked();
+        }
+        long h = this.nativeHandle;
+        this.nativeHandle = 0;
+        if (h != 0) {
+            NativeBridge.nativeStopSession(h);
+        }
+        this.streaming = false;
+    }
+
+    private void releaseProjectionLocked() {
+        MediaProjection proj = this.mediaProjection;
+        this.mediaProjection = null;
+        if (proj != null) {
+            if (projectionCallback != null) {
+                try {
+                    proj.unregisterCallback(projectionCallback);
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                proj.stop();
+            } catch (Exception ignored) {
+            }
+        }
+        projectionCallback = null;
+    }
+
+    private void stopEverythingAndSelf() {
+        synchronized (lock) {
+            stopCaptureAndSessionLocked(true);
+            releaseLocks();
+        }
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } catch (Exception ignored) {
+        }
+        stopSelf();
+        notifyStateChanged();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void acquireLocks() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && wakeLock == null) {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SoundPipe:AudioStream");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire();
+        }
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wm != null && wifiLock == null) {
+            int mode =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+            wifiLock = wm.createWifiLock(mode, "SoundPipe:LowLatencyAudio");
+            wifiLock.setReferenceCounted(false);
+            wifiLock.acquire();
+        }
+    }
+
+    private void releaseLocks() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try {
+                wakeLock.release();
+            } catch (Exception ignored) {
+            }
+        }
+        wakeLock = null;
+        if (wifiLock != null && wifiLock.isHeld()) {
+            try {
+                wifiLock.release();
+            } catch (Exception ignored) {
+            }
+        }
+        wifiLock = null;
+    }
+
+    private void ensureChannel() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        NotificationChannel ch =
+                new NotificationChannel(
+                        CHANNEL_ID, "SoundPipe Live Audio", NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription("Active low-latency audio streaming to Linux receiver");
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+    }
+
+    private Notification buildNotification(String peerName, String sourceMode) {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPi =
+                PendingIntent.getActivity(
+                        this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Intent stopIntent = new Intent(this, SoundPipeService.class);
+        stopIntent.setAction(ACTION_STOP);
+        PendingIntent stopPi =
+                PendingIntent.getService(
+                        this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        String srcLabel = "mic".equals(sourceMode) ? "Mic" : "Media";
+        return new Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_soundpipe)
+                .setContentTitle("SoundPipe Sender")
+                .setContentText("Streaming " + srcLabel + " to " + peerName)
+                .setOngoing(true)
+                .setContentIntent(openPi)
+                .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build())
+                .build();
+    }
+
+    private void notifyStateChanged() {
+        Callback cb = uiCallback;
+        if (cb != null) {
+            mainHandler.post(cb::onServiceStateChanged);
+        }
+    }
+
+    private void notifyError(String message) {
+        Callback cb = uiCallback;
+        if (cb != null) {
+            mainHandler.post(() -> cb.onServiceError(message));
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        synchronized (lock) {
+            stopCaptureAndSessionLocked(true);
+            releaseLocks();
+        }
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
+        super.onDestroy();
+    }
+
+    private static final class ProjectionStopCallback extends MediaProjection.Callback {
+        private final SoundPipeService service;
+
+        ProjectionStopCallback(SoundPipeService service) {
+            this.service = service;
+        }
+
+        @Override
+        public void onStop() {
+            service.mainHandler.post(service::stopEverythingAndSelf);
+        }
+    }
+}

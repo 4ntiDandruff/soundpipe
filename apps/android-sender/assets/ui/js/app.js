@@ -1,0 +1,347 @@
+function bridge() {
+  return window.SoundPipeBridge || null;
+}
+
+function dbToPercent(db) {
+  if (!Number.isFinite(db) || db <= -60) return 0;
+  if (db >= 0) return 100;
+  return Math.round(((db + 60) / 60) * 100);
+}
+
+function meterColor(db) {
+  if (db >= -1.5) return "var(--meter-peak)";
+  if (db >= -9.0) return "var(--meter-warm)";
+  return "var(--meter-good)";
+}
+
+window.soundpipeApp = function soundpipeApp() {
+  return {
+    theme: "dark",
+    lang: "en",
+    sourceMode: "media",
+    transportMode: "lan_pcm",
+    lanBufferMs: 15,
+    wanBufferMs: 40,
+    wanBitrateKbps: 160,
+    selectedPeerId: "",
+    streaming: false,
+    connected: false,
+    batteryUnrestricted: false,
+    peers: [],
+    discovered: [],
+    telemetry: {
+      connected: false,
+      rms_l_db: -120.0,
+      rms_r_db: -120.0,
+      peak_l_db: -120.0,
+      peak_r_db: -120.0,
+      clipped_samples: 0,
+      frames_sent: 0,
+      latency_ms: 0,
+      last_error: null
+    },
+    pairAddr: "",
+    pairPin: "",
+    pairError: "",
+    pairBusy: false,
+    testing: false,
+    toastText: "",
+    toastKind: "good",
+    toastTimer: null,
+    undoPeer: null,
+    undoTimer: null,
+
+    init() {
+      window.__soundpipeOnState = (raw) => {
+        try {
+          const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+          this.applyState(data);
+        } catch (_) {}
+      };
+      window.__soundpipeOnTelemetry = (raw) => {
+        try {
+          const t = typeof raw === "string" ? JSON.parse(raw) : raw;
+          this.telemetry = Object.assign({}, this.telemetry, t);
+          this.connected = !!t.connected;
+        } catch (_) {}
+      };
+      window.__soundpipeOnPairResult = (raw) => {
+        this.pairBusy = false;
+        try {
+          const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (res.ok) {
+            this.pairError = "";
+            this.pairPin = "";
+            this.closeDialog("pair-dialog");
+            this.closeDialog("receiver-dialog");
+            this.showToast("good", (res.peer && res.peer.name) ? res.peer.name : this.t("confirm_pair"));
+          } else {
+            this.pairError = res.error || "Pairing failed";
+          }
+        } catch (_) {
+          this.pairError = "Pairing error";
+        }
+      };
+      window.__soundpipeOnTestDone = (raw) => {
+        this.testing = false;
+        try {
+          const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (res.ok) {
+            this.showToast("good", this.t("test_tone_done"));
+          } else if (res.error) {
+            this.showToast("bad", res.error);
+          }
+        } catch (_) {}
+      };
+      window.__soundpipeOnToast = (kind, msg) => {
+        this.showToast(kind || "good", msg || "");
+      };
+
+      const b = bridge();
+      if (b && b.getStateJson) {
+        try {
+          this.applyState(JSON.parse(b.getStateJson()));
+        } catch (_) {}
+      }
+      this.applyTheme();
+    },
+
+    applyState(st) {
+      if (!st) return;
+      if (st.theme === "dark" || st.theme === "light") this.theme = st.theme;
+      if (st.lang === "en" || st.lang === "id") this.lang = st.lang;
+      if (st.source_mode === "media" || st.source_mode === "mic") this.sourceMode = st.source_mode;
+      if (st.transport_mode === "lan_pcm" || st.transport_mode === "wan_opus") this.transportMode = st.transport_mode;
+      if (typeof st.lan_buffer_ms === "number") this.lanBufferMs = st.lan_buffer_ms;
+      if (typeof st.wan_buffer_ms === "number") this.wanBufferMs = st.wan_buffer_ms;
+      if (typeof st.wan_bitrate_kbps === "number") this.wanBitrateKbps = st.wan_bitrate_kbps;
+      if (Array.isArray(st.peers)) this.peers = st.peers;
+      if (Array.isArray(st.discovered)) this.discovered = st.discovered;
+      this.streaming = !!st.streaming;
+      this.connected = !!st.connected;
+      this.batteryUnrestricted = !!st.battery_unrestricted;
+      if (st.selected_peer_id) {
+        this.selectedPeerId = st.selected_peer_id;
+      } else if (!this.peers.some((p) => p.peer_id === this.selectedPeerId)) {
+        this.selectedPeerId = this.peers.length > 0 ? this.peers[0].peer_id : "";
+      }
+      if (!this.streaming) {
+        this.telemetry.rms_l_db = -120.0;
+        this.telemetry.rms_r_db = -120.0;
+        this.telemetry.peak_l_db = -120.0;
+        this.telemetry.peak_r_db = -120.0;
+      }
+      this.applyTheme();
+    },
+
+    t(key) {
+      const dict = (window.SOUNDPIPE_I18N && window.SOUNDPIPE_I18N[this.lang]) || window.SOUNDPIPE_I18N.en;
+      return dict[key] || window.SOUNDPIPE_I18N.en[key] || key;
+    },
+
+    applyTheme() {
+      document.documentElement.setAttribute("data-theme", this.theme);
+      document.documentElement.setAttribute("lang", this.lang);
+    },
+
+    selectedPeer() {
+      return this.peers.find((p) => p.peer_id === this.selectedPeerId) || this.peers[0] || null;
+    },
+
+    unpairedDiscovered() {
+      const pairedAddrs = new Set(this.peers.map((p) => `${p.last_addr}:${p.control_port}`));
+      const pairedNames = new Set(this.peers.map((p) => (p.name || "").toLowerCase()));
+      return this.discovered.filter((d) => {
+        const key = `${d.addr}:${d.control_port}`;
+        return !pairedAddrs.has(key) && !pairedNames.has((d.name || "").toLowerCase());
+      });
+    },
+
+    heroSubtitle() {
+      const peer = this.selectedPeer();
+      if (this.streaming && peer) {
+        if (!this.connected) return `${this.t("status_connecting")} ${peer.name}`;
+        return this.sourceMode === "mic"
+          ? `${this.t("status_streaming_mic")} ${peer.name}`
+          : `${this.t("status_streaming_media")} ${peer.name}`;
+      }
+      if (peer) return `${this.t("status_ready_for")} ${peer.name}`;
+      return this.t("status_need_pair");
+    },
+
+    isSignalActive() {
+      return this.streaming && (this.telemetry.rms_l_db > -55 || this.telemetry.rms_r_db > -55);
+    },
+
+    meterWidth(db) {
+      return `${dbToPercent(db)}%`;
+    },
+
+    meterFill(db) {
+      return meterColor(db);
+    },
+
+    fmtDb(db) {
+      if (!Number.isFinite(db) || db <= -100) return "-inf";
+      return `${db.toFixed(1)}`;
+    },
+
+    togglePower() {
+      const b = bridge();
+      if (this.streaming) {
+        if (b && b.stopStreaming) b.stopStreaming();
+        return;
+      }
+      const peer = this.selectedPeer();
+      if (!peer) {
+        this.openReceiverSheet();
+        return;
+      }
+      if (b && b.startStreaming) {
+        b.startStreaming(peer.peer_id, this.sourceMode, this.transportMode);
+      }
+    },
+
+    setSourceMode(mode) {
+      if (this.sourceMode === mode) return;
+      this.sourceMode = mode;
+      const b = bridge();
+      if (b && b.setSourceMode) b.setSourceMode(mode);
+    },
+
+    setTransportMode(mode) {
+      if (this.transportMode === mode) return;
+      this.transportMode = mode;
+      const b = bridge();
+      if (b && b.setTransportMode) b.setTransportMode(mode);
+    },
+
+    selectPeer(peerId) {
+      this.selectedPeerId = peerId;
+      const b = bridge();
+      if (b && b.selectPeer) b.selectPeer(peerId);
+      this.closeDialog("receiver-dialog");
+    },
+
+    toggleLang() {
+      this.lang = this.lang === "en" ? "id" : "en";
+      this.applyTheme();
+      this.syncPrefs();
+    },
+
+    toggleTheme() {
+      this.theme = this.theme === "dark" ? "light" : "dark";
+      this.applyTheme();
+      this.syncPrefs();
+    },
+
+    syncPrefs() {
+      const b = bridge();
+      if (b && b.setPreferences) {
+        b.setPreferences(
+          this.theme,
+          this.lang,
+          Number(this.lanBufferMs),
+          Number(this.wanBufferMs),
+          Number(this.wanBitrateKbps)
+        );
+      }
+    },
+
+    runTestSound() {
+      if (this.testing) return;
+      const peer = this.selectedPeer();
+      if (!peer) {
+        this.showToast("bad", this.t("err_no_receiver"));
+        return;
+      }
+      this.testing = true;
+      const b = bridge();
+      if (b && b.triggerTestTone) {
+        b.triggerTestTone();
+      } else {
+        this.testing = false;
+      }
+    },
+
+    openReceiverSheet() {
+      const b = bridge();
+      if (b && b.refreshDiscovery) b.refreshDiscovery();
+      this.openDialog("receiver-dialog");
+    },
+
+    openPairSheet(prefill) {
+      this.pairError = "";
+      this.pairPin = "";
+      this.pairAddr = prefill || "";
+      this.openDialog("pair-dialog");
+    },
+
+    submitPair() {
+      if (this.pairBusy) return;
+      const host = this.pairAddr.trim();
+      const pin = this.pairPin.trim();
+      if (!host || pin.length !== 6) {
+        this.pairError = this.t("dialog_pair_hint");
+        return;
+      }
+      this.pairError = "";
+      this.pairBusy = true;
+      const b = bridge();
+      if (b && b.pairReceiver) {
+        b.pairReceiver(host, pin);
+      } else {
+        this.pairBusy = false;
+      }
+    },
+
+    revokePeer(peer) {
+      this.undoPeer = Object.assign({}, peer);
+      if (this.undoTimer) clearTimeout(this.undoTimer);
+      this.undoTimer = setTimeout(() => {
+        this.undoPeer = null;
+      }, 6000);
+      const b = bridge();
+      if (b && b.revokePeer) b.revokePeer(peer.peer_id);
+    },
+
+    restoreUndoPeer() {
+      if (!this.undoPeer) return;
+      const peerJson = JSON.stringify(this.undoPeer);
+      this.undoPeer = null;
+      if (this.undoTimer) clearTimeout(this.undoTimer);
+      const b = bridge();
+      if (b && b.restorePeer) b.restorePeer(peerJson);
+    },
+
+    requestBatteryExemption() {
+      const b = bridge();
+      if (b && b.openBatteryOptimization) b.openBatteryOptimization();
+    },
+
+    openDeveloperPage() {
+      const b = bridge();
+      this.showToast("good", this.t("dev_opening"));
+      if (b && b.openDeveloperPage) b.openDeveloperPage();
+    },
+
+    openDialog(id) {
+      const el = document.getElementById(id);
+      if (el && !el.open) el.showModal();
+    },
+
+    closeDialog(id) {
+      const el = document.getElementById(id);
+      if (el && el.open) el.close();
+    },
+
+    showToast(kind, msg) {
+      this.toastKind = kind;
+      this.toastText = msg;
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+      this.toastTimer = setTimeout(() => {
+        this.toastText = "";
+      }, 3200);
+    }
+  };
+};

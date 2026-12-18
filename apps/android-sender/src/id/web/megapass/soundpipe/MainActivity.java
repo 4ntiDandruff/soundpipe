@@ -1,0 +1,494 @@
+package id.web.megapass.soundpipe;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class MainActivity extends Activity implements SoundPipeService.Callback {
+    private static final String DEVELOPER_URL = "https://megapass.web.id/teknisi/";
+    private static final int REQ_PERMISSIONS = 1001;
+    private static final int REQ_MEDIA_PROJECTION = 1002;
+
+    private final ExecutorService bgPool = Executors.newCachedThreadPool();
+    private WebView webView;
+    private PeerStore peerStore;
+    private DiscoveryManager discoveryManager;
+
+    private String pendingStartPeerId = "";
+    private String pendingStartSource = "media";
+    private String pendingStartTransport = "lan_pcm";
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        peerStore = new PeerStore(this);
+        discoveryManager =
+                new DiscoveryManager(
+                        this, servers -> runOnUiThread(this::pushStateToWebView));
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.BLACK);
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(true);
+        ws.setAllowContentAccess(false);
+        ws.setBuiltInZoomControls(false);
+        ws.setDisplayZoomControls(false);
+        ws.setTextZoom(100);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.addJavascriptInterface(new JsBridge(this), "SoundPipeBridge");
+        webView.setWebViewClient(new LocalWebViewClient(this));
+
+        // Apply exact system bar + display cutout + soft keyboard insets across Android 10-17
+        webView.setOnApplyWindowInsetsListener(
+                (v, insets) -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        Insets bars =
+                                insets.getInsets(
+                                        WindowInsets.Type.systemBars()
+                                                | WindowInsets.Type.displayCutout()
+                                                | WindowInsets.Type.ime());
+                        v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                        return WindowInsets.CONSUMED;
+                    }
+                    return insets;
+                });
+
+        setContentView(webView);
+        applySystemBarTheme(peerStore.getTheme());
+        webView.loadUrl("file:///android_asset/ui/index.html");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        SoundPipeService.setCallback(this);
+        discoveryManager.start();
+        pushStateToWebView();
+    }
+
+    @Override
+    protected void onPause() {
+        SoundPipeService.setCallback(null);
+        discoveryManager.stop();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        discoveryManager.stop();
+        bgPool.shutdownNow();
+        if (webView != null) {
+            webView.destroy();
+        }
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applySystemBarTheme(String theme) {
+        boolean light = "light".equals(theme);
+        int bgColor = light ? 0xFFF8FAFC : 0xFF000000;
+        getWindow().setStatusBarColor(bgColor);
+        getWindow().setNavigationBarColor(bgColor);
+        if (webView != null) {
+            webView.setBackgroundColor(bgColor);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController ctrl = getWindow().getInsetsController();
+            if (ctrl != null) {
+                int mask =
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ctrl.setSystemBarsAppearance(light ? mask : 0, mask);
+            }
+        }
+    }
+
+    private boolean isBatteryUnrestricted() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private String buildStateJson() {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("theme", peerStore.getTheme());
+            obj.put("lang", peerStore.getLang());
+            obj.put("source_mode", peerStore.getSourceMode());
+            obj.put("transport_mode", peerStore.getTransportMode());
+            obj.put("lan_buffer_ms", peerStore.getLanBufferMs());
+            obj.put("wan_buffer_ms", peerStore.getWanBufferMs());
+            obj.put("wan_bitrate_kbps", peerStore.getWanBitrateKbps());
+            obj.put("selected_peer_id", peerStore.getSelectedPeerId());
+            obj.put("peers", peerStore.loadPeers());
+            obj.put("discovered", discoveryManager != null ? discoveryManager.snapshot() : new JSONArray());
+            obj.put("battery_unrestricted", isBatteryUnrestricted());
+
+            SoundPipeService svc = SoundPipeService.getInstance();
+            boolean active = svc != null && SoundPipeService.isRunningStreaming();
+            obj.put("streaming", active);
+            obj.put("connected", active && svc.isConnected());
+            return obj.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private void evalJs(String script) {
+        runOnUiThread(
+                () -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(script, null);
+                    }
+                });
+    }
+
+    private void pushStateToWebView() {
+        String quoted = JSONObject.quote(buildStateJson());
+        evalJs("window.__soundpipeOnState && window.__soundpipeOnState(" + quoted + ");");
+    }
+
+    private void pushToast(String kind, String msg) {
+        evalJs(
+                "window.__soundpipeOnToast && window.__soundpipeOnToast("
+                        + JSONObject.quote(kind)
+                        + ","
+                        + JSONObject.quote(msg)
+                        + ");");
+    }
+
+    @Override
+    public void onServiceStateChanged() {
+        pushStateToWebView();
+    }
+
+    @Override
+    public void onTelemetry(String telemetryJson) {
+        String quoted = JSONObject.quote(telemetryJson);
+        evalJs("window.__soundpipeOnTelemetry && window.__soundpipeOnTelemetry(" + quoted + ");");
+    }
+
+    @Override
+    public void onServiceError(String message) {
+        pushToast("bad", message);
+        pushStateToWebView();
+    }
+
+    private void beginStartFlow(String peerId, String sourceMode, String transportMode) {
+        pendingStartPeerId = peerId;
+        pendingStartSource = sourceMode;
+        pendingStartTransport = transportMode;
+
+        List<String> needed = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), REQ_PERMISSIONS);
+            return;
+        }
+        continueStartAfterPermissions();
+    }
+
+    private void continueStartAfterPermissions() {
+        if ("mic".equals(pendingStartSource)) {
+            Intent svc = new Intent(this, SoundPipeService.class);
+            svc.setAction(SoundPipeService.ACTION_START);
+            svc.putExtra(SoundPipeService.EXTRA_PEER_ID, pendingStartPeerId);
+            svc.putExtra(SoundPipeService.EXTRA_SOURCE_MODE, "mic");
+            svc.putExtra(SoundPipeService.EXTRA_TRANSPORT_MODE, pendingStartTransport);
+            startForegroundService(svc);
+            return;
+        }
+
+        MediaProjectionManager mpm =
+                (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (mpm == null) {
+            pushToast("bad", "MediaProjection unavailable on this device");
+            return;
+        }
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_PERMISSIONS) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            pushToast("bad", "Audio permission is required to stream");
+            pushStateToWebView();
+            return;
+        }
+        continueStartAfterPermissions();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_MEDIA_PROJECTION) return;
+        if (resultCode != RESULT_OK || data == null) {
+            pushToast("bad", "Media audio permission cancelled");
+            pushStateToWebView();
+            return;
+        }
+        Intent svc = new Intent(this, SoundPipeService.class);
+        svc.setAction(SoundPipeService.ACTION_START);
+        svc.putExtra(SoundPipeService.EXTRA_PEER_ID, pendingStartPeerId);
+        svc.putExtra(SoundPipeService.EXTRA_SOURCE_MODE, "media");
+        svc.putExtra(SoundPipeService.EXTRA_TRANSPORT_MODE, pendingStartTransport);
+        svc.putExtra(SoundPipeService.EXTRA_RESULT_CODE, resultCode);
+        svc.putExtra(SoundPipeService.EXTRA_RESULT_DATA, data);
+        startForegroundService(svc);
+    }
+
+    private static final class LocalWebViewClient extends WebViewClient {
+        private final MainActivity host;
+
+        LocalWebViewClient(MainActivity host) {
+            this.host = host;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            host.applySystemBarTheme(host.peerStore.getTheme());
+            host.pushStateToWebView();
+        }
+    }
+
+    private static final class JsBridge {
+        private final MainActivity host;
+
+        JsBridge(MainActivity host) {
+            this.host = host;
+        }
+
+        @JavascriptInterface
+        public String getStateJson() {
+            return host.buildStateJson();
+        }
+
+        @JavascriptInterface
+        public void startStreaming(String peerId, String sourceMode, String transportMode) {
+            host.peerStore.setSelectedPeerId(peerId);
+            host.peerStore.setSourceMode(sourceMode);
+            host.peerStore.setTransportMode(transportMode);
+            host.runOnUiThread(() -> host.beginStartFlow(peerId, sourceMode, transportMode));
+        }
+
+        @JavascriptInterface
+        public void stopStreaming() {
+            host.runOnUiThread(
+                    () -> {
+                        Intent svc = new Intent(host, SoundPipeService.class);
+                        svc.setAction(SoundPipeService.ACTION_STOP);
+                        host.startService(svc);
+                    });
+        }
+
+        @JavascriptInterface
+        public void setSourceMode(String sourceMode) {
+            host.peerStore.setSourceMode(sourceMode);
+            host.runOnUiThread(
+                    () -> {
+                        if (!SoundPipeService.isRunningStreaming()) {
+                            host.pushStateToWebView();
+                            return;
+                        }
+                        if ("mic".equals(sourceMode)) {
+                            Intent svc = new Intent(host, SoundPipeService.class);
+                            svc.setAction(SoundPipeService.ACTION_SWITCH_MIC);
+                            host.startService(svc);
+                        } else {
+                            host.beginStartFlow(
+                                    host.peerStore.getSelectedPeerId(),
+                                    "media",
+                                    host.peerStore.getTransportMode());
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        public void setTransportMode(String transportMode) {
+            host.peerStore.setTransportMode(transportMode);
+            host.runOnUiThread(
+                    () -> {
+                        if (SoundPipeService.isRunningStreaming()) {
+                            Intent svc = new Intent(host, SoundPipeService.class);
+                            svc.setAction(SoundPipeService.ACTION_SWITCH_TRANSPORT);
+                            svc.putExtra(SoundPipeService.EXTRA_TRANSPORT_MODE, transportMode);
+                            host.startService(svc);
+                        } else {
+                            host.pushStateToWebView();
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        public void selectPeer(String peerId) {
+            host.peerStore.setSelectedPeerId(peerId);
+            host.runOnUiThread(host::pushStateToWebView);
+        }
+
+        @JavascriptInterface
+        public void pairReceiver(String hostPort, String pin) {
+            host.bgPool.execute(
+                    () -> {
+                        String deviceName = Build.MODEL != null ? Build.MODEL : "Android";
+                        String raw = NativeBridge.nativePair(hostPort, pin, deviceName);
+                        try {
+                            JSONObject res = new JSONObject(raw);
+                            if (res.optBoolean("ok", false)) {
+                                JSONObject peer = res.optJSONObject("peer");
+                                if (peer != null) {
+                                    host.peerStore.upsertPeer(peer);
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        host.evalJs(
+                                "window.__soundpipeOnPairResult && window.__soundpipeOnPairResult("
+                                        + JSONObject.quote(raw)
+                                        + ");");
+                        host.runOnUiThread(host::pushStateToWebView);
+                    });
+        }
+
+        @JavascriptInterface
+        public void revokePeer(String peerId) {
+            host.peerStore.removePeer(peerId);
+            host.runOnUiThread(host::pushStateToWebView);
+        }
+
+        @JavascriptInterface
+        public void restorePeer(String peerJson) {
+            try {
+                host.peerStore.upsertPeer(new JSONObject(peerJson));
+            } catch (Exception ignored) {
+            }
+            host.runOnUiThread(host::pushStateToWebView);
+        }
+
+        @JavascriptInterface
+        public void triggerTestTone() {
+            host.bgPool.execute(
+                    () -> {
+                        String raw;
+                        SoundPipeService svc = SoundPipeService.getInstance();
+                        if (svc != null && SoundPipeService.isRunningStreaming()) {
+                            raw = svc.triggerLiveTestTone();
+                        } else {
+                            JSONObject peer = host.peerStore.findPeer(host.peerStore.getSelectedPeerId());
+                            if (peer == null) {
+                                raw = "{\"ok\":false,\"error\":\"Select or pair a receiver first\"}";
+                            } else {
+                                String mode = host.peerStore.getTransportMode();
+                                int jitter =
+                                        "wan_opus".equals(mode)
+                                                ? host.peerStore.getWanBufferMs()
+                                                : host.peerStore.getLanBufferMs();
+                                raw =
+                                        NativeBridge.nativePlayStandaloneTestTone(
+                                                peer.toString(),
+                                                mode,
+                                                jitter,
+                                                host.peerStore.getWanBitrateKbps());
+                            }
+                        }
+                        host.evalJs(
+                                "window.__soundpipeOnTestDone && window.__soundpipeOnTestDone("
+                                        + JSONObject.quote(raw)
+                                        + ");");
+                    });
+        }
+
+        @JavascriptInterface
+        public void setPreferences(
+                String theme, String lang, int lanBufMs, int wanBufMs, int wanBitrateKbps) {
+            host.peerStore.savePreferences(theme, lang, lanBufMs, wanBufMs, wanBitrateKbps);
+            host.runOnUiThread(
+                    () -> {
+                        host.applySystemBarTheme(theme);
+                        host.pushStateToWebView();
+                    });
+        }
+
+        @JavascriptInterface
+        public void refreshDiscovery() {
+            host.runOnUiThread(
+                    () -> {
+                        if (host.discoveryManager != null) {
+                            host.discoveryManager.restart();
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        @SuppressLint("BatteryLife")
+        public void openBatteryOptimization() {
+            host.runOnUiThread(
+                    () -> {
+                        try {
+                            Intent i =
+                                    new Intent(
+                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            i.setData(Uri.parse("package:" + host.getPackageName()));
+                            host.startActivity(i);
+                        } catch (Exception e) {
+                            try {
+                                host.startActivity(
+                                        new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        public void openDeveloperPage() {
+            host.runOnUiThread(
+                    () -> {
+                        try {
+                            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(DEVELOPER_URL));
+                            host.startActivity(i);
+                        } catch (Exception e) {
+                            host.pushToast("bad", "No browser available");
+                        }
+                    });
+        }
+    }
+}
