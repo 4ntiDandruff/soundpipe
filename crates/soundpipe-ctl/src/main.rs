@@ -271,6 +271,7 @@ fn build_request(args: &[String]) -> Result<IpcRequest, String> {
                 .ok_or("usage: bt-sbc-xq <device-name>")?;
             Ok(IpcRequest::SwitchBtSbcXq { device_name })
         }
+        "test-tone" => Ok(IpcRequest::PlayTestTone),
         "shutdown" => Ok(IpcRequest::Shutdown),
         other => Err(format!("unknown command: {other}")),
     }

@@ -233,6 +233,7 @@ pub enum IpcRequest {
     SwitchBtSbcXq {
         device_name: String,
     },
+    PlayTestTone,
     SubscribeTelemetry,
     Shutdown,
 }

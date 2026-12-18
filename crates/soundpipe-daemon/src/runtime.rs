@@ -1,15 +1,20 @@
+use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex as StdMutex;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
 use soundpipe_dsp::meter::LevelMeter;
+use soundpipe_dsp::mixer::MultiSenderMixer;
+use soundpipe_dsp::test_tone::generate_test_tone_blocks;
 use soundpipe_proto::config::default_state_dir;
 use soundpipe_proto::control::DEFAULT_CONTROL_PORT;
 use soundpipe_proto::ipc::{
     DaemonRole, GainGuardAlert, IpcRequest, IpcResponse, PublicPeer, TelemetryTick, TransportMode,
 };
-use soundpipe_proto::packet::LAN_PCM_FRAME_SAMPLES;
+use soundpipe_proto::packet::{LAN_PCM_FRAME_SAMPLES, SAMPLE_RATE};
 use tokio::sync::{mpsc, watch, Mutex};
 use tokio::task::JoinHandle;
 
@@ -53,6 +58,8 @@ impl LiveReceiver {
 
 struct LiveSender {
     cancel_tx: watch::Sender<bool>,
+    frame_samples: usize,
+    test_overlay: Arc<StdMutex<VecDeque<Vec<f32>>>>,
     task: JoinHandle<()>,
 }
 
@@ -68,6 +75,7 @@ pub struct DaemonRuntime {
     receiver: Mutex<Option<LiveReceiver>>,
     sender: Mutex<Option<LiveSender>>,
     mdns_browser: Mutex<Option<(MdnsBrowser, JoinHandle<()>)>>,
+    test_tone_active: Arc<AtomicBool>,
 }
 
 impl DaemonRuntime {
@@ -77,6 +85,7 @@ impl DaemonRuntime {
             receiver: Mutex::new(None),
             sender: Mutex::new(None),
             mdns_browser: Mutex::new(None),
+            test_tone_active: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -255,6 +264,7 @@ impl DaemonRuntime {
                     Err(e) => err_resp("bt_switch_failed", &e.to_string()),
                 }
             }
+            IpcRequest::PlayTestTone => self.play_test_tone().await,
             IpcRequest::SubscribeTelemetry => IpcResponse::Ok {
                 message: "subscribed".into(),
             },
@@ -443,6 +453,8 @@ impl DaemonRuntime {
             };
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        let test_overlay = Arc::new(StdMutex::new(VecDeque::<Vec<f32>>::new()));
+        let overlay_bg = test_overlay.clone();
         let st = self.state.clone();
         let peer_clone = peer.clone();
 
@@ -523,12 +535,19 @@ impl DaemonRuntime {
                             }
                         }
                         chunk_opt = frame_rx.recv() => {
-                            let Some(chunk) = chunk_opt else {
+                            let Some(mut chunk) = chunk_opt else {
                                 ctrl.shutdown();
                                 return;
                             };
                             if ctrl.is_finished() {
                                 break;
+                            }
+                            if let Ok(mut q) = overlay_bg.lock() {
+                                if let Some(tone) = q.pop_front() {
+                                    for (dst, &src) in chunk.iter_mut().zip(tone.iter()) {
+                                        *dst = (*dst + src).clamp(-1.0, 1.0);
+                                    }
+                                }
                             }
                             if udp.send_pcm_frame(&chunk).await.is_err() {
                                 break;
@@ -554,7 +573,7 @@ impl DaemonRuntime {
             guard.sender_telemetry.connected = false;
         });
 
-        *self.sender.lock().await = Some(LiveSender { cancel_tx, task });
+        *self.sender.lock().await = Some(LiveSender { cancel_tx, frame_samples, test_overlay, task });
         self.refresh_gain_guard().await;
         IpcResponse::State(Box::new(self.state.snapshot().await))
     }
@@ -566,6 +585,119 @@ impl DaemonRuntime {
         let mut guard = self.state.inner.write().await;
         guard.connected_peer_id = None;
         guard.sender_telemetry.connected = false;
+    }
+
+
+    async fn play_test_tone(&self) -> IpcResponse {
+        let (role, receiver_running, output_sink) = {
+            let guard = self.state.inner.read().await;
+            (
+                guard.config.role,
+                guard.receiver_running,
+                guard.config.output_sink.clone(),
+            )
+        };
+
+        if role == DaemonRole::Sender {
+            let sender_guard = self.sender.lock().await;
+            let Some(live) = sender_guard.as_ref() else {
+                return err_resp(
+                    "not_connected",
+                    "Connect to a receiver first to test the audio tunnel",
+                );
+            };
+            let blocks = generate_test_tone_blocks(SAMPLE_RATE, live.frame_samples);
+            if let Ok(mut q) = live.test_overlay.lock() {
+                q.clear();
+                q.extend(blocks);
+            }
+            return IpcResponse::Ok {
+                message: "Playing Left -> Right -> Stereo test tone over tunnel".into(),
+            };
+        }
+
+        // Receiver mode: avoid overlapping local test tones
+        if self
+            .test_tone_active
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return IpcResponse::Ok {
+                message: "Test tone already playing".into(),
+            };
+        }
+
+        let flag = self.test_tone_active.clone();
+        if receiver_running {
+            let mixer = self.state.mixer.clone();
+            tokio::spawn(async move {
+                const TEST_ID: u32 = u32::MAX;
+                let blocks = generate_test_tone_blocks(SAMPLE_RATE, LAN_PCM_FRAME_SAMPLES);
+                {
+                    let mut m = mixer.lock().expect("mixer lock poisoned");
+                    m.upsert_sender(TEST_ID, 15);
+                    m.set_trim(TEST_ID, 1.0);
+                }
+                let mut ticker = tokio::time::interval(Duration::from_millis(5));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Burst);
+                for (seq, blk) in blocks.iter().enumerate() {
+                    ticker.tick().await;
+                    let mut m = mixer.lock().expect("mixer lock poisoned");
+                    m.push_audio(TEST_ID, seq as u32, blk);
+                }
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                mixer
+                    .lock()
+                    .expect("mixer lock poisoned")
+                    .remove_sender(TEST_ID);
+                flag.store(false, Ordering::Release);
+            });
+            return IpcResponse::Ok {
+                message: "Playing Left -> Right -> Stereo speaker test".into(),
+            };
+        }
+
+        if let Some(ref sink) = output_sink {
+            if !sink.trim().is_empty() {
+                if let Err(e) = validate_target_sink(sink) {
+                    self.test_tone_active.store(false, Ordering::Release);
+                    return err_resp("self_loop_blocked", &e.to_string());
+                }
+            }
+        }
+
+        let temp_mixer = Arc::new(StdMutex::new(MultiSenderMixer::new(SAMPLE_RATE)));
+        let pw = match PwReceiverHandle::start(output_sink, temp_mixer.clone()) {
+            Ok(h) => h,
+            Err(e) => {
+                self.test_tone_active.store(false, Ordering::Release);
+                return err_resp("pipewire_failed", &e.to_string());
+            }
+        };
+
+        tokio::spawn(async move {
+            const TEST_ID: u32 = 1;
+            let blocks = generate_test_tone_blocks(SAMPLE_RATE, LAN_PCM_FRAME_SAMPLES);
+            {
+                let mut m = temp_mixer.lock().expect("mixer lock poisoned");
+                m.upsert_sender(TEST_ID, 15);
+                m.set_trim(TEST_ID, 1.0);
+            }
+            let mut ticker = tokio::time::interval(Duration::from_millis(5));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Burst);
+            for (seq, blk) in blocks.iter().enumerate() {
+                ticker.tick().await;
+                let mut m = temp_mixer.lock().expect("mixer lock poisoned");
+                m.push_audio(TEST_ID, seq as u32, blk);
+            }
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            pw.stop();
+            flag.store(false, Ordering::Release);
+        });
+
+        IpcResponse::Ok {
+            message: "Playing Left -> Right -> Stereo speaker test".into(),
+        }
     }
 
     async fn run_gain_guard_fix(&self, action: &str) -> IpcResponse {

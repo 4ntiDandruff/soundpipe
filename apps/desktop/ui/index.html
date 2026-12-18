@@ -77,9 +77,14 @@
                x-text="telemetry.connected ? (t('sender_connected') + ' ' + (telemetry.active_peer_name || '')) : t('sender_idle')"></p>
           </div>
           <template x-if="connectedPeerId">
-            <button type="button" @click="disconnect()"
-                    class="min-h-11 px-5 rounded-[12px] bg-badBg text-badInk text-[14px] font-semibold hover:opacity-90 transition-opacity"
-                    x-text="t('disconnect')"></button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" @click="playTestTone()"
+                      class="min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[14px] font-medium hover:bg-elevateHi transition-colors"
+                      x-text="t('test_audio')"></button>
+              <button type="button" @click="disconnect()"
+                      class="min-h-11 px-5 rounded-[12px] bg-badBg text-badInk text-[14px] font-semibold hover:opacity-90 transition-opacity"
+                      x-text="t('disconnect')"></button>
+            </div>
           </template>
         </div>
 
@@ -244,6 +249,9 @@
                     class="min-h-11 px-5 rounded-[12px] text-[14px] font-semibold transition-colors"
                     :class="receiverRunning ? 'bg-badBg text-badInk' : 'bg-ctaBg text-ctaInk'"
                     x-text="receiverRunning ? t('stop_receiver') : t('start_receiver')"></button>
+            <button type="button" @click="playTestTone()"
+                    class="min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[14px] font-medium hover:bg-elevateHi transition-colors"
+                    x-text="t('test_speaker')"></button>
             <button type="button" @click="startPinModal()" :disabled="!receiverRunning"
                     class="min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[14px] font-medium hover:bg-elevateHi disabled:opacity-40 transition-colors"
                     x-text="t('pair_new_device')"></button>

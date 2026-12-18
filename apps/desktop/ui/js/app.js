@@ -210,6 +210,15 @@ function soundpipeApp() {
       }
     },
 
+    async playTestTone() {
+      const resp = await this.invokeIpc({ cmd: "play_test_tone" });
+      if (resp && resp.type === "ok") {
+        this.showNotice(this.t("test_tone_playing"));
+      } else if (resp && resp.type === "error") {
+        this.showNotice(resp.message);
+      }
+    },
+
     async disconnect() {
       await this.invokeIpc({ cmd: "disconnect" });
       await this.refreshState();

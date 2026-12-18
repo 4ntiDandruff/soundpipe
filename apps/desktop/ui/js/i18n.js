@@ -79,7 +79,10 @@ window.SOUNDPIPE_I18N = {
     dialog_pin_hint: "Enter this one-time 6-digit PIN on the sender device.",
     pin_expires: "Expires in",
     stop_pairing: "Close & Cancel PIN",
-    refresh_sinks: "Refresh Devices"
+    refresh_sinks: "Refresh Devices",
+    test_audio: "Test Audio (L/R)",
+    test_speaker: "Test Speaker (L/R)",
+    test_tone_playing: "Playing Left -> Right -> Stereo (-12 dBFS)"
   },
   id: {
     app_name: "SoundPipe",
@@ -161,6 +164,9 @@ window.SOUNDPIPE_I18N = {
     dialog_pin_hint: "Masukkan PIN 6 digit sekali pakai ini di perangkat pengirim.",
     pin_expires: "Berlaku selama",
     stop_pairing: "Tutup & Batalkan PIN",
-    refresh_sinks: "Muat Ulang Perangkat"
+    refresh_sinks: "Muat Ulang Perangkat",
+    test_audio: "Uji Suara (L/R)",
+    test_speaker: "Uji Speaker (L/R)",
+    test_tone_playing: "Memutar nada uji Kiri -> Kanan -> Stereo (-12 dBFS)"
   }
 };

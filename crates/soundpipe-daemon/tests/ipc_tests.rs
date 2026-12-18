@@ -105,3 +105,33 @@ async fn test_telemetry_stops_when_no_subscribers() {
 
     srv.shutdown();
 }
+
+#[tokio::test]
+async fn test_play_test_tone_disconnected_sender_returns_error() {
+    let dir = tempdir().unwrap();
+    let sock_path = dir.path().join("soundpipe-tone.sock");
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    let runtime = DaemonRuntime::new(state);
+    let (shutdown_tx, _) = watch::channel(false);
+
+    let srv = IpcServerHandle::bind(sock_path.clone(), runtime, shutdown_tx)
+        .await
+        .unwrap();
+
+    let stream = UnixStream::connect(&sock_path).await.unwrap();
+    let (rd, mut wr) = stream.into_split();
+    let mut reader = BufReader::new(rd);
+
+    let req = format!(
+        "{}
+",
+        serde_json::to_string(&IpcRequest::PlayTestTone).unwrap()
+    );
+    wr.write_all(req.as_bytes()).await.unwrap();
+    let mut line = String::new();
+    reader.read_line(&mut line).await.unwrap();
+    let resp: IpcResponse = serde_json::from_str(&line).unwrap();
+    assert!(matches!(resp, IpcResponse::Error { ref code, .. } if code == "not_connected"));
+
+    srv.shutdown();
+}

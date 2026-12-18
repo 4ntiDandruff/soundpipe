@@ -254,3 +254,34 @@ fn test_pcm_and_opus_codec_roundtrip_and_plc() {
     assert_eq!(plc.len(), frame_samples * 2);
     assert!(plc.iter().all(|x| x.is_finite()));
 }
+
+#[test]
+fn test_generate_test_tone_left_right_stereo_clean() {
+    let blocks = soundpipe_dsp::test_tone::generate_test_tone_blocks(SR, LAN_PCM_FRAME_SAMPLES);
+    assert!(blocks.len() >= 300, "expected >= 1.5s of 5ms blocks, got {}", blocks.len());
+
+    // Phase 1 (first 30%): Left active, Right silent
+    let left_blk = &blocks[30];
+    let l1_peak = left_blk.iter().step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
+    let r1_peak = left_blk.iter().skip(1).step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
+    assert!(l1_peak > 0.20 && l1_peak < 0.27, "expected -12 dBFS left peak, got {l1_peak}");
+    assert!(r1_peak < 1e-6, "expected right silent during left phase, got {r1_peak}");
+
+    // Phase 2 (middle): Right active, Left silent
+    let mid_idx = blocks.len() / 2;
+    let right_blk = &blocks[mid_idx];
+    let l2_peak = right_blk.iter().step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
+    let r2_peak = right_blk.iter().skip(1).step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
+    assert!(l2_peak < 1e-6, "expected left silent during right phase, got {l2_peak}");
+    assert!(r2_peak > 0.20 && r2_peak < 0.27, "expected -12 dBFS right peak, got {r2_peak}");
+
+    // Phase 3 (final segment): Both channels active, zero clips
+    let st_blk = &blocks[blocks.len() - 40];
+    let l3_peak = st_blk.iter().step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
+    let r3_peak = st_blk.iter().skip(1).step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
+    assert!(l3_peak > 0.20 && r3_peak > 0.20);
+    for blk in &blocks {
+        assert_eq!(blk.len(), LAN_PCM_FRAME_SAMPLES * 2);
+        assert!(blk.iter().all(|x| x.is_finite() && x.abs() <= 0.30));
+    }
+}

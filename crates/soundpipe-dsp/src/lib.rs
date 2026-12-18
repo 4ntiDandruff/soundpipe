@@ -3,6 +3,7 @@ pub mod jitter;
 pub mod limiter;
 pub mod meter;
 pub mod mixer;
+pub mod test_tone;
 
 use thiserror::Error;
 
