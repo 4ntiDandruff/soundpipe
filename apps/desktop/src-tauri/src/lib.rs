@@ -1,11 +1,18 @@
 pub mod ipc_client;
 pub mod tray;
 
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream as StdUnixStream;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use soundpipe_proto::config::default_socket_path;
 use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
-use tauri::WindowEvent;
+use tauri::{Manager, WindowEvent};
+use tokio::io::AsyncBufReadExt;
+use tokio::net::UnixListener;
 use tokio::sync::watch;
 
 use crate::ipc_client::{
@@ -47,11 +54,33 @@ fn set_telemetry_active(state: tauri::State<'_, DesktopState>, active: bool) {
     let _ = state.telemetry_active_tx.send(active);
 }
 
+fn gui_wakeup_socket_path() -> PathBuf {
+    let base = default_socket_path();
+    base.parent()
+        .map(|p| p.join("soundpipe-gui.sock"))
+        .unwrap_or_else(|| PathBuf::from("/tmp/soundpipe-gui.sock"))
+}
+
+fn try_focus_existing_gui(sock: &PathBuf) -> bool {
+    if let Ok(mut stream) = StdUnixStream::connect(sock) {
+        let _ = stream.write_all(b"show\n");
+        let _ = stream.flush();
+        return true;
+    }
+    false
+}
+
 pub fn run() {
+    let gui_sock = gui_wakeup_socket_path();
+    if try_focus_existing_gui(&gui_sock) {
+        return;
+    }
+
     let socket_path = default_socket_path();
     let ipc = IpcClient::new(socket_path.clone());
     let (telemetry_active_tx, telemetry_active_rx) = watch::channel(true);
 
+    let cleanup_sock = gui_sock.clone();
     tauri::Builder::default()
         .manage(DesktopState {
             ipc,
@@ -69,6 +98,33 @@ pub fn run() {
                 spawn_telemetry_bridge(sock, handle, rx);
             });
 
+            // Single-instance wake-up listener: clicking app icon again restores tray window
+            let wake_handle = app.handle().clone();
+            let wake_sock = gui_sock.clone();
+            tauri::async_runtime::spawn(async move {
+                if wake_sock.exists() {
+                    let _ = fs::remove_file(&wake_sock);
+                }
+                if let Ok(listener) = UnixListener::bind(&wake_sock) {
+                    let _ = fs::set_permissions(&wake_sock, fs::Permissions::from_mode(0o600));
+                    while let Ok((stream, _)) = listener.accept().await {
+                        let mut br = tokio::io::BufReader::new(stream);
+                        let mut line = String::new();
+                        if br.read_line(&mut line).await.unwrap_or(0) > 0 {
+                            if let Some(win) = wake_handle.get_webview_window("main") {
+                                let _ = win.show();
+                                let _ = win.unminimize();
+                                let _ = win.set_focus();
+                            }
+                            let _ = wake_handle
+                                .state::<DesktopState>()
+                                .telemetry_active_tx
+                                .send(true);
+                        }
+                    }
+                }
+            });
+
             let _ = tray::setup_tray(app.handle());
             Ok(())
         })
@@ -81,4 +137,6 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error running SoundPipe desktop application");
+
+    let _ = fs::remove_file(cleanup_sock);
 }

@@ -121,7 +121,7 @@ pub struct SenderTelemetry {
     pub packet_loss_pct: f32,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TelemetryTick {
     pub role: DaemonRole,
     pub connected: bool,
@@ -140,6 +140,31 @@ pub struct TelemetryTick {
     pub active_bt_codec: Option<String>,
     pub senders: Vec<SenderTelemetry>,
     pub alerts: Vec<GainGuardAlert>,
+}
+
+
+impl Default for TelemetryTick {
+    fn default() -> Self {
+        Self {
+            role: DaemonRole::default(),
+            connected: false,
+            receiver_running: false,
+            active_peer_name: None,
+            mode: TransportMode::default(),
+            mixer_rms_l_db: -120.0,
+            mixer_rms_r_db: -120.0,
+            mixer_peak_l_db: -120.0,
+            mixer_peak_r_db: -120.0,
+            limiter_gr_db: 0.0,
+            clipped_samples: 0,
+            latency_ms: 0.0,
+            jitter_ms: 0.0,
+            packet_loss_pct: 0.0,
+            active_bt_codec: None,
+            senders: Vec::new(),
+            alerts: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

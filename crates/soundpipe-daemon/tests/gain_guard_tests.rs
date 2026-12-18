@@ -236,3 +236,53 @@ fn test_sender_disconnect_restores_previous_default_sink() {
         vec!["soundpipe_out".to_string(), "alsa_output.pci-analog".to_string()]
     );
 }
+
+#[test]
+fn test_extract_bt_mac_colons_and_device_profile_codec() {
+    assert_eq!(
+        soundpipe_daemon::bluez_guard::extract_bt_mac_from_sink("bluez_output.AA:BB:CC:DD:EE:FF")
+            .as_deref(),
+        Some("AA_BB_CC_DD_EE_FF")
+    );
+    assert_eq!(
+        soundpipe_daemon::bluez_guard::extract_bt_mac_from_sink(
+            "bluez_output.00_11_22_33_44_55.1"
+        )
+        .as_deref(),
+        Some("00_11_22_33_44_55")
+    );
+
+    let pw_dump = r#"[
+        {
+            "id": 111,
+            "type": "PipeWire:Interface:Device",
+            "info": {
+                "props": { "device.name": "bluez_card.AA_BB_CC_DD_EE_FF" },
+                "params": {
+                    "Profile": [{ "index": 131074, "name": "a2dp-sink-sbc_xq" }]
+                }
+            }
+        },
+        {
+            "id": 114,
+            "type": "PipeWire:Interface:Node",
+            "info": {
+                "props": {
+                    "node.name": "bluez_output.AA:BB:CC:DD:EE:FF",
+                    "node.description": "BT-Speaker-Test",
+                    "media.class": "Audio/Sink",
+                    "device.id": 111
+                },
+                "params": {
+                    "Props": [{ "mute": false, "channelVolumes": [1.0, 1.0] }]
+                }
+            }
+        }
+    ]"#;
+    let sinks = soundpipe_daemon::gain_guard::list_sinks_from_pw_dump(pw_dump);
+    assert_eq!(sinks.len(), 1);
+    assert_eq!(sinks[0].bt_codec.as_deref(), Some("sbc_xq"));
+    let rx_info = inspect_receiver_graph(pw_dump, "bluez_output.AA:BB:CC:DD:EE:FF", Some(127));
+    assert_eq!(rx_info.bt_codec.as_deref(), Some("sbc_xq"));
+    assert!(rx_info.alerts.is_empty());
+}

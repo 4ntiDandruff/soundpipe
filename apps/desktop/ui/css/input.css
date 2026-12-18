@@ -8,6 +8,7 @@
   --bg-card: #15171e;
   --bg-elevate: #21242e;
   --bg-elevate-hi: #2d313e;
+  --bg-menu: #262a36;
   --fg: #f5f5f7;
   --fg-2: #a1a1a6;
   --fg-3: #98989f;
@@ -33,6 +34,7 @@
   --bg-card: #eaeef3;
   --bg-elevate: #dce2ea;
   --bg-elevate-hi: #cdd6e2;
+  --bg-menu: #d4dce6;
   --fg: #111318;
   --fg-2: #475061;
   --fg-3: #5a6475;
@@ -57,6 +59,7 @@
   --color-tile: var(--bg-card);
   --color-elevate: var(--bg-elevate);
   --color-elevateHi: var(--bg-elevate-hi);
+  --color-menu: var(--bg-menu);
   --color-fg: var(--fg);
   --color-fg2: var(--fg-2);
   --color-fg3: var(--fg-3);
@@ -73,6 +76,10 @@
   --font-mono: "JetBrains Mono", ui-monospace, "Fira Code", monospace;
 }
 
+[x-cloak] {
+  display: none !important;
+}
+
 html,
 body {
   background-color: var(--bg);
@@ -81,6 +88,32 @@ body {
   margin: 0;
   padding: 0;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--bg-elevate-hi);
+  border-radius: 4px;
+}
+
+@keyframes sp-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 dialog {
@@ -91,15 +124,40 @@ dialog {
   margin: auto;
 }
 
+dialog[open] {
+  animation: sp-dialog-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 dialog::backdrop {
   background-color: rgba(0, 0, 0, 0.72);
 }
 
 button:focus-visible,
-input:focus-visible,
-select:focus-visible {
+input:focus-visible {
   outline: none;
   background-color: var(--bg-elevate-hi);
+}
+
+.sp-btn {
+  transition-property: background-color, color, transform, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.sp-seg-thumb {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-switch-thumb {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
+}
+
+.sp-chevron {
+  transition: transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 input[type="range"].sp-slider {
@@ -125,6 +183,11 @@ input[type="range"].sp-slider::-webkit-slider-thumb {
   border-radius: 6px;
   background: var(--fg);
   margin-top: -6px;
+  transition: transform 140ms ease-out;
+}
+
+input[type="range"].sp-slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
 }
 
 .sp-meter-track {
@@ -137,5 +200,17 @@ input[type="range"].sp-slider::-webkit-slider-thumb {
 .sp-meter-fill {
   height: 100%;
   border-radius: 4px;
-  transition: width 70ms linear, background-color 120ms linear;
+  transition: width 75ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-btn,
+  .sp-seg-thumb,
+  .sp-switch-thumb,
+  .sp-chevron,
+  .sp-meter-fill,
+  dialog[open] {
+    animation: none !important;
+    transition: none !important;
+  }
 }

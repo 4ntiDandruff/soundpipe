@@ -183,3 +183,12 @@ fn test_peers_atomic_save_sets_0600() {
     let loaded = load_peers(&path).unwrap();
     assert_eq!(loaded, peers);
 }
+
+#[test]
+fn test_telemetry_default_is_silent_minus_120db() {
+    let t = soundpipe_proto::ipc::TelemetryTick::default();
+    assert!(t.mixer_rms_l_db <= -100.0, "idle rms_l must be silent, got {}", t.mixer_rms_l_db);
+    assert!(t.mixer_rms_r_db <= -100.0, "idle rms_r must be silent, got {}", t.mixer_rms_r_db);
+    assert!(t.mixer_peak_l_db <= -100.0, "idle peak_l must be silent, got {}", t.mixer_peak_l_db);
+    assert!(t.mixer_peak_r_db <= -100.0, "idle peak_r must be silent, got {}", t.mixer_peak_r_db);
+}

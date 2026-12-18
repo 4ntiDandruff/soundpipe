@@ -1,10 +1,23 @@
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub struct LevelSnapshot {
     pub rms_l_db: f32,
     pub rms_r_db: f32,
     pub peak_l_db: f32,
     pub peak_r_db: f32,
     pub clipped_samples: u64,
+}
+
+
+impl Default for LevelSnapshot {
+    fn default() -> Self {
+        Self {
+            rms_l_db: -120.0,
+            rms_r_db: -120.0,
+            peak_l_db: -120.0,
+            peak_r_db: -120.0,
+            clipped_samples: 0,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone)]

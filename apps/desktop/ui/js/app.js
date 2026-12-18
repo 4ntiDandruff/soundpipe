@@ -6,6 +6,12 @@ function soundpipeApp() {
     role: "sender",
     theme: "dark",
     lang: "en",
+    openDropdown: null,
+    testPlaying: false,
+    testTimer: null,
+    lanBufferOptions: [10, 15, 20, 30],
+    wanBufferOptions: [20, 30, 40, 60],
+    bitrateOptions: [128, 160, 192],
     config: {
       device_name: "linux-host",
       role: "sender",
@@ -62,6 +68,76 @@ function soundpipeApp() {
       return dict[key] || window.SOUNDPIPE_I18N.en[key] || key;
     },
 
+    toggleDropdown(name) {
+      this.openDropdown = this.openDropdown === name ? null : name;
+      if (this.openDropdown === "sink") {
+        this.loadSinks();
+      }
+    },
+
+    closeDropdowns() {
+      this.openDropdown = null;
+    },
+
+    selectedSinkLabel() {
+      const target = this.config.output_sink || "";
+      if (!target) {
+        const def = this.sinks.find((s) => s.is_default);
+        return def
+          ? this.t("default_system_sink") + " (" + def.description + ")"
+          : this.t("default_system_sink");
+      }
+      const match = this.sinks.find((s) => s.name === target);
+      return match ? match.description : target;
+    },
+
+    sinkMetaTag(sink) {
+      const parts = [];
+      if (sink.is_bluetooth) {
+        parts.push(sink.bt_codec ? "BT · " + sink.bt_codec.toUpperCase() : "BT");
+      } else if (sink.is_virtual) {
+        parts.push(this.t("sink_tag_virtual"));
+      }
+      if (sink.is_default) {
+        parts.push(this.t("sink_tag_default"));
+      }
+      return parts.join(" · ");
+    },
+
+    async selectOutputSink(sinkName) {
+      this.config.output_sink = sinkName || null;
+      this.closeDropdowns();
+      await this.onOutputSinkChange();
+    },
+
+    async selectLanBuffer(ms) {
+      this.config.lan_buffer_ms = Number(ms);
+      this.closeDropdowns();
+      await this.saveConfig();
+    },
+
+    async selectWanBuffer(ms) {
+      this.config.wan_buffer_ms = Number(ms);
+      this.closeDropdowns();
+      await this.saveConfig();
+    },
+
+    async selectBitrate(kbps) {
+      this.config.wan_bitrate_kbps = Number(kbps);
+      this.closeDropdowns();
+      await this.saveConfig();
+    },
+
+    async toggleAutoDefaultSink() {
+      this.config.auto_set_default_sink = !this.config.auto_set_default_sink;
+      await this.saveConfig();
+    },
+
+    async toggleLockUnity() {
+      this.config.lock_output_unity = !this.config.lock_output_unity;
+      await this.saveConfig();
+    },
+
     async init() {
       this.applyTheme();
       if (hasTauri) {
@@ -93,6 +169,9 @@ function soundpipeApp() {
       if (!st) return;
       this.role = st.role || "sender";
       this.config = st.config || this.config;
+      if (this.config.output_sink === "") {
+        this.config.output_sink = null;
+      }
       this.theme = this.config.ui_theme || "dark";
       this.lang = this.config.ui_lang || "en";
       this.selectedMode = this.config.default_mode || "lan_pcm";
@@ -135,6 +214,7 @@ function soundpipeApp() {
 
     async setRole(nextRole) {
       if (this.role === nextRole) return;
+      this.closeDropdowns();
       const resp = await this.invokeIpc({ cmd: "set_mode", role: nextRole });
       if (resp && resp.type === "state") {
         this.applyState(resp);
@@ -179,6 +259,7 @@ function soundpipeApp() {
     },
 
     async selectTransportMode(mode) {
+      if (this.selectedMode === mode) return;
       this.selectedMode = mode;
       this.config.default_mode = mode;
       await this.saveConfig();
@@ -213,6 +294,11 @@ function soundpipeApp() {
     async playTestTone() {
       const resp = await this.invokeIpc({ cmd: "play_test_tone" });
       if (resp && resp.type === "ok") {
+        this.testPlaying = true;
+        if (this.testTimer) clearTimeout(this.testTimer);
+        this.testTimer = setTimeout(() => {
+          this.testPlaying = false;
+        }, 1900);
         this.showNotice(this.t("test_tone_playing"));
       } else if (resp && resp.type === "error") {
         this.showNotice(resp.message);
@@ -263,6 +349,7 @@ function soundpipeApp() {
     },
 
     openPairDialog(prefillAddr) {
+      this.closeDropdowns();
       this.pairAddr = prefillAddr || "";
       this.pairPin = "";
       this.pairError = "";
@@ -301,6 +388,7 @@ function soundpipeApp() {
     },
 
     async startPinModal() {
+      this.closeDropdowns();
       const resp = await this.invokeIpc({ cmd: "start_pairing" });
       if (resp && resp.type === "pairing_started") {
         this.pairing = {
@@ -406,7 +494,7 @@ function soundpipeApp() {
       this.notice = msg;
       setTimeout(() => {
         if (this.notice === msg) this.notice = "";
-      }, 4000);
+      }, 3600);
     },
 
     meterPct(db) {

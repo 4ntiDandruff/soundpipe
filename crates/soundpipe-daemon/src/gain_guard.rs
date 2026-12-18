@@ -35,6 +35,7 @@ struct PwLink {
 struct PwGraph {
     nodes: HashMap<u32, PwNode>,
     devices: HashMap<u32, String>,
+    device_codecs: HashMap<u32, String>,
     links: Vec<PwLink>,
     default_sink: Option<String>,
 }
@@ -42,6 +43,7 @@ struct PwGraph {
 fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
     let mut nodes = HashMap::new();
     let mut devices = HashMap::new();
+    let mut device_codecs = HashMap::new();
     let mut links = Vec::new();
     let mut default_sink = None;
 
@@ -49,6 +51,7 @@ fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
         return PwGraph {
             nodes,
             devices,
+            device_codecs,
             links,
             default_sink,
         };
@@ -133,6 +136,14 @@ fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
                 {
                     devices.insert(id, dev_name.to_string());
                 }
+                if let Some(prof_name) = item
+                    .pointer("/info/params/Profile/0/name")
+                    .and_then(Value::as_str)
+                {
+                    if let Some(codec) = parse_bt_profile_codec(prof_name) {
+                        device_codecs.insert(id, codec);
+                    }
+                }
             }
             "PipeWire:Interface:Link" => {
                 let Some(info) = item.get("info") else {
@@ -183,9 +194,21 @@ fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
     PwGraph {
         nodes,
         devices,
+        device_codecs,
         links,
         default_sink,
     }
+}
+
+fn parse_bt_profile_codec(profile_name: &str) -> Option<String> {
+    if let Some(rest) = profile_name.strip_prefix("a2dp-sink-") {
+        if !rest.is_empty() {
+            return Some(rest.to_string());
+        }
+    } else if profile_name == "a2dp-sink" {
+        return Some("sbc".to_string());
+    }
+    None
 }
 
 fn extract_node_volume(info: &Value) -> (u8, bool) {
@@ -351,6 +374,11 @@ pub fn inspect_receiver_graph(
     let bt_device_name = resolved
         .device_id
         .and_then(|did| graph.devices.get(&did).cloned());
+    let resolved_codec = resolved.bt_codec.clone().or_else(|| {
+        resolved
+            .device_id
+            .and_then(|did| graph.device_codecs.get(&did).cloned())
+    });
     let mut alerts = Vec::new();
 
     if resolved.muted
@@ -364,7 +392,7 @@ pub fn inspect_receiver_graph(
         });
     }
 
-    if let Some(ref codec) = resolved.bt_codec {
+    if let Some(ref codec) = resolved_codec {
         if codec.eq_ignore_ascii_case("sbc") {
             alerts.push(GainGuardAlert::BluetoothSuboptimalCodec {
                 device_name: bt_device_name
@@ -382,7 +410,7 @@ pub fn inspect_receiver_graph(
         volume_pct: resolved.volume_pct,
         muted: resolved.muted,
         avrcp_volume,
-        bt_codec: resolved.bt_codec.clone(),
+        bt_codec: resolved_codec,
         bt_device_name,
         alerts,
     }
@@ -395,7 +423,10 @@ pub fn list_sinks_from_pw_dump(pw_dump_json: &str) -> Vec<SinkInfo> {
         .values()
         .filter(|n| n.media_class == "Audio/Sink" && n.name != SENDER_NODE_NAME)
         .map(|n| {
-            let is_bt = n.name.starts_with("bluez_output.") || n.bt_codec.is_some();
+            let codec = n.bt_codec.clone().or_else(|| {
+                n.device_id.and_then(|did| graph.device_codecs.get(&did).cloned())
+            });
+            let is_bt = n.name.starts_with("bluez_output.") || codec.is_some();
             let bt_device_name = n.device_id.and_then(|did| graph.devices.get(&did).cloned());
             SinkInfo {
                 id: n.id,
@@ -406,7 +437,7 @@ pub fn list_sinks_from_pw_dump(pw_dump_json: &str) -> Vec<SinkInfo> {
                 is_default: graph.default_sink.as_deref() == Some(n.name.as_str()),
                 is_virtual: is_virtual_dead_knob_sink(n),
                 is_bluetooth: is_bt,
-                bt_codec: n.bt_codec.clone(),
+                bt_codec: codec,
                 bt_device_name,
             }
         })
