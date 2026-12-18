@@ -25,6 +25,7 @@ fn usage() {
            sinks\n  \
            gain-guard [fix <bypass_easyeffects|lock_unity|unmute_sender>]\n  \
            bt-sbc-xq <device-name>\n  \
+           test-tone\n  \
            shutdown",
         env!("CARGO_PKG_VERSION")
     );
