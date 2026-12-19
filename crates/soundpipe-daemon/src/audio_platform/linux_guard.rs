@@ -150,8 +150,10 @@ pub async fn refresh_gain_guard(
                 None
             };
             let mut info = inspect_receiver_graph(&dump, &sink, avrcp);
+            let panic_muted = state.current_output_mute().await;
             let mut auto_healed = false;
             if lock_unity
+                && !panic_muted
                 && info
                     .alerts
                     .iter()
@@ -190,21 +192,28 @@ pub async fn refresh_gain_guard(
                     .filter(|a| !matches!(a, GainGuardAlert::OutputVolumeLow { .. }))
                     .collect()
             };
-            let cur_vol = if info.muted {
-                0
-            } else {
-                info.volume_pct.min(100)
-            };
-            let changed = {
+            let cur_vol = info.volume_pct.min(100);
+            let mixer_muted = state
+                .mixer
+                .lock()
+                .map(|m| m.is_master_muted())
+                .unwrap_or(false);
+            let cur_muted = info.muted || mixer_muted;
+            let (vol_changed, mute_changed) = {
                 let mut guard = state.inner.write().await;
                 guard.active_alerts = alerts;
                 guard.active_bt_codec = info.bt_codec;
-                let prev = guard.output_volume_pct;
+                let prev_vol = guard.output_volume_pct;
+                let prev_mute = guard.output_muted;
                 guard.output_volume_pct = cur_vol;
-                prev != cur_vol
+                guard.output_muted = cur_muted;
+                (prev_vol != cur_vol, prev_mute != cur_muted)
             };
-            if changed {
+            if vol_changed {
                 let _ = state.output_volume_tx.send(cur_vol);
+            }
+            if mute_changed {
+                let _ = state.output_mute_tx.send(cur_muted);
             }
         }
     }

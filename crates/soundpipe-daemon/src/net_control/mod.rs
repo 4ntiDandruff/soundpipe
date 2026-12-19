@@ -5,6 +5,7 @@ mod server;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use client::{ActiveSenderControl, SenderControlClient};
+pub(crate) use server::apply_local_output_mute;
 pub use server::ReceiverControlServer;
 
 #[derive(Debug, Clone, Copy)]

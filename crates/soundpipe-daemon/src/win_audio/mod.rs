@@ -20,8 +20,9 @@ use windows::Win32::System::Threading::{
 use crate::AudioError;
 
 pub use devices::{
-    list_output_sinks, read_sink_volume_pct_blocking, resolve_render_device,
-    set_sink_volume_pct_blocking, spawn_windows_volume_watcher,
+    list_output_sinks, read_sink_volume_and_mute_blocking, read_sink_volume_pct_blocking,
+    resolve_render_device, set_sink_mute_blocking, set_sink_volume_pct_blocking,
+    spawn_windows_volume_watcher,
 };
 pub use receiver::WinReceiverHandle;
 pub use sender::WinSenderHandle;

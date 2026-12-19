@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::{IpAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -13,6 +14,7 @@ use soundpipe_proto::ipc::{
 };
 use soundpipe_proto::packet::SAMPLE_RATE;
 use soundpipe_proto::pairing::{generate_pin_6, PinRateLimiter};
+use soundpipe_proto::qr::{encode_pairing_uri, render_qr_svg};
 use tokio::sync::{watch, RwLock};
 
 use crate::net_media::MediaSessionTable;
@@ -32,6 +34,8 @@ pub struct ActiveSenderMeta {
 pub struct ActivePairing {
     pub pin: String,
     pub expires_at: Instant,
+    pub pair_uri: String,
+    pub qr_svg: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +60,7 @@ pub struct DaemonStateInner {
     pub active_alerts: Vec<GainGuardAlert>,
     pub active_bt_codec: Option<String>,
     pub output_volume_pct: u8,
+    pub output_muted: bool,
     pub sender_telemetry: TelemetryTick,
 }
 
@@ -65,6 +70,7 @@ pub struct DaemonState {
     pub sessions: MediaSessionTable,
     pub mixer: Arc<Mutex<MultiSenderMixer>>,
     pub output_volume_tx: watch::Sender<u8>,
+    pub output_mute_tx: watch::Sender<bool>,
 }
 
 impl DaemonState {
@@ -74,6 +80,7 @@ impl DaemonState {
         let config = load_config(&cfg_path)?;
         let peers = load_peers(&peers_path)?;
 
+        let ducking_enabled = config.auto_ducking_enabled;
         let inner = DaemonStateInner {
             config_dir,
             config,
@@ -90,15 +97,20 @@ impl DaemonState {
             active_alerts: Vec::new(),
             active_bt_codec: None,
             output_volume_pct: 100,
+            output_muted: false,
             sender_telemetry: TelemetryTick::default(),
         };
 
         let (output_volume_tx, _) = watch::channel(100u8);
+        let (output_mute_tx, _) = watch::channel(false);
+        let mut mixer = MultiSenderMixer::new(SAMPLE_RATE);
+        mixer.set_ducking_enabled(ducking_enabled);
         Ok(Self {
             inner: Arc::new(RwLock::new(inner)),
             sessions: Arc::new(RwLock::new(HashMap::new())),
-            mixer: Arc::new(Mutex::new(MultiSenderMixer::new(SAMPLE_RATE))),
+            mixer: Arc::new(Mutex::new(mixer)),
             output_volume_tx,
+            output_mute_tx,
         })
     }
 
@@ -117,6 +129,22 @@ impl DaemonState {
 
     pub async fn current_output_volume(&self) -> u8 {
         self.inner.read().await.output_volume_pct
+    }
+
+    pub async fn publish_output_mute(&self, muted: bool) {
+        let changed = {
+            let mut guard = self.inner.write().await;
+            let prev = guard.output_muted;
+            guard.output_muted = muted;
+            prev != muted
+        };
+        if changed {
+            let _ = self.output_mute_tx.send(muted);
+        }
+    }
+
+    pub async fn current_output_mute(&self) -> bool {
+        self.inner.read().await.output_muted
     }
 
     pub async fn save_config(&self) -> Result<(), DaemonError> {
@@ -140,17 +168,25 @@ impl DaemonState {
     pub async fn start_pairing(&self, ttl: Duration) -> PairingStatus {
         let pin = generate_pin_6();
         let expires_at = Instant::now() + ttl;
+        let control_port = self.inner.read().await.config.control_port;
+        let addr = format!("{}:{control_port}", detect_best_lan_ipv4());
+        let pair_uri = encode_pairing_uri(&addr, &pin);
+        let qr_svg = render_qr_svg(&pair_uri).ok();
         {
             let mut guard = self.inner.write().await;
             guard.pairing = Some(ActivePairing {
                 pin: pin.clone(),
                 expires_at,
+                pair_uri: pair_uri.clone(),
+                qr_svg: qr_svg.clone(),
             });
         }
         PairingStatus {
             active: true,
             pin: Some(pin),
             expires_in_secs: ttl.as_secs(),
+            qr_svg,
+            pair_uri: Some(pair_uri),
         }
     }
 
@@ -259,6 +295,7 @@ impl DaemonState {
             t.role = DaemonRole::Sender;
             t.receiver_running = guard.receiver_running;
             t.output_volume_pct = guard.output_volume_pct;
+            t.output_muted = guard.output_muted;
             t.alerts = guard.active_alerts.clone();
             return t;
         }
@@ -341,6 +378,7 @@ impl DaemonState {
             packet_loss_pct: overall_loss_pct,
             active_bt_codec: guard.active_bt_codec.clone(),
             output_volume_pct: guard.output_volume_pct,
+            output_muted: guard.output_muted,
             senders,
             alerts: guard.active_alerts.clone(),
         }
@@ -355,6 +393,8 @@ impl DaemonState {
                 active: true,
                 pin: Some(p.pin.clone()),
                 expires_in_secs: p.expires_at.saturating_duration_since(now).as_secs(),
+                qr_svg: p.qr_svg.clone(),
+                pair_uri: Some(p.pair_uri.clone()),
             },
             _ => PairingStatus::default(),
         };
@@ -376,4 +416,21 @@ impl DaemonState {
             telemetry,
         }
     }
+}
+
+fn detect_best_lan_ipv4() -> String {
+    for probe in ["1.1.1.1:80", "192.168.1.1:80"] {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(probe).is_ok() {
+                if let Ok(local) = sock.local_addr() {
+                    if let IpAddr::V4(v4) = local.ip() {
+                        if !v4.is_loopback() && !v4.is_unspecified() {
+                            return v4.to_string();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    "127.0.0.1".to_string()
 }

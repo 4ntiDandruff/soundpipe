@@ -23,7 +23,9 @@ pub struct ActiveSenderControl {
     cancel_tx: watch::Sender<bool>,
     closed_rx: watch::Receiver<bool>,
     remote_vol_tx: watch::Sender<Option<u8>>,
+    remote_mute_tx: watch::Sender<Option<bool>>,
     server_vol_rx: watch::Receiver<Option<u8>>,
+    server_state_rx: watch::Receiver<Option<(u8, bool)>>,
     task: JoinHandle<()>,
 }
 
@@ -50,6 +52,22 @@ impl ActiveSenderControl {
 
     pub fn subscribe_server_volume(&self) -> watch::Receiver<Option<u8>> {
         self.server_vol_rx.clone()
+    }
+
+    pub fn set_remote_output_mute(&self, muted: bool) {
+        let _ = self.remote_mute_tx.send(Some(muted));
+    }
+
+    pub fn remote_mute_sender(&self) -> watch::Sender<Option<bool>> {
+        self.remote_mute_tx.clone()
+    }
+
+    pub fn server_output_state(&self) -> Option<(u8, bool)> {
+        *self.server_state_rx.borrow()
+    }
+
+    pub fn subscribe_server_output_state(&self) -> watch::Receiver<Option<(u8, bool)>> {
+        self.server_state_rx.clone()
     }
 
     pub fn shutdown(self) {
@@ -198,6 +216,7 @@ impl SenderControlClient {
                 frame_ms,
                 target_jitter_ms: jitter_ms,
                 bitrate_kbps,
+                is_mic: false,
             },
         )
         .await?;
@@ -228,7 +247,9 @@ impl SenderControlClient {
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let (closed_tx, closed_rx) = watch::channel(false);
         let (remote_vol_tx, mut remote_vol_rx) = watch::channel::<Option<u8>>(None);
+        let (remote_mute_tx, mut remote_mute_rx) = watch::channel::<Option<bool>>(None);
         let (server_vol_tx, server_vol_rx) = watch::channel::<Option<u8>>(None);
+        let (server_state_tx, server_state_rx) = watch::channel::<Option<(u8, bool)>>(None);
         let task = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(keepalive.ping_interval);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -257,6 +278,16 @@ impl SenderControlClient {
                     _ = ext_cancel.changed() => {
                         if *ext_cancel.borrow() {
                             break;
+                        }
+                    }
+                    res = remote_mute_rx.changed() => {
+                        if res.is_ok() {
+                            let next_muted = *remote_mute_rx.borrow_and_update();
+                            if let Some(muted) = next_muted {
+                                if write_frame(&mut stream, &ControlMsg::SetOutputMute { muted }).await.is_err() {
+                                    break;
+                                }
+                            }
                         }
                     }
                     res = remote_vol_rx.changed() => {
@@ -302,9 +333,11 @@ impl SenderControlClient {
                             Ok(ControlMsg::Pong { .. }) => {
                                 last_seen = Instant::now();
                             }
-                            Ok(ControlMsg::OutputVolumeChanged { volume_pct }) => {
+                            Ok(ControlMsg::OutputVolumeChanged { volume_pct, muted }) => {
                                 last_seen = Instant::now();
-                                let _ = server_vol_tx.send(Some(volume_pct.min(100)));
+                                let clamped = volume_pct.min(100);
+                                let _ = server_vol_tx.send(Some(clamped));
+                                let _ = server_state_tx.send(Some((clamped, muted)));
                             }
                             Ok(_) => {
                                 last_seen = Instant::now();
@@ -322,7 +355,9 @@ impl SenderControlClient {
             cancel_tx,
             closed_rx,
             remote_vol_tx,
+            remote_mute_tx,
             server_vol_rx,
+            server_state_rx,
             task,
         })
     }
@@ -340,6 +375,25 @@ impl SenderControlClient {
         peer: &PeerRecord,
     ) -> Result<u8, DaemonError> {
         send_standalone_volume(addr, peer, None).await
+    }
+
+    pub async fn set_remote_output_mute_standalone(
+        addr: SocketAddr,
+        peer: &PeerRecord,
+        muted: bool,
+    ) -> Result<(u8, bool), DaemonError> {
+        let (mut stream, _, _, _) = connect_and_authenticate(addr, peer).await?;
+        write_frame(&mut stream, &ControlMsg::SetOutputMute { muted }).await?;
+        let reply = tokio::time::timeout(Duration::from_secs(4), read_frame(&mut stream))
+            .await
+            .map_err(|_| DaemonError::Auth("mute command timeout".into()))??;
+        match reply {
+            ControlMsg::OutputVolumeChanged { volume_pct, muted } => {
+                Ok((volume_pct.min(100), muted))
+            }
+            ControlMsg::Error { code, message } => Err(map_server_error(&code, &message)),
+            _ => Err(DaemonError::Auth("unexpected mute reply".into())),
+        }
     }
 }
 
@@ -421,7 +475,7 @@ async fn send_standalone_volume(
         .await
         .map_err(|_| DaemonError::Auth("volume command timeout".into()))??;
     match reply {
-        ControlMsg::OutputVolumeChanged { volume_pct } => Ok(volume_pct.min(100)),
+        ControlMsg::OutputVolumeChanged { volume_pct, .. } => Ok(volume_pct.min(100)),
         ControlMsg::Error { code, message } => Err(map_server_error(&code, &message)),
         _ => Err(DaemonError::Auth("unexpected volume reply".into())),
     }

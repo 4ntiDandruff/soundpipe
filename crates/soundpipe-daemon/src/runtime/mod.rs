@@ -19,7 +19,7 @@ use crate::audio_platform::{
     PlatformReceiverHandle,
 };
 use crate::discovery::{MdnsAdvertiser, MdnsBrowser};
-use crate::net_control::{ReceiverControlServer, SenderControlClient};
+use crate::net_control::{apply_local_output_mute, ReceiverControlServer, SenderControlClient};
 use crate::net_media::UdpMediaReceiver;
 use crate::state::DaemonState;
 
@@ -48,6 +48,7 @@ impl LiveReceiver {
 pub(super) struct LiveSender {
     pub(super) cancel_tx: watch::Sender<bool>,
     pub(super) remote_vol_tx: watch::Sender<Option<u8>>,
+    pub(super) remote_mute_tx: watch::Sender<Option<bool>>,
     pub(super) frame_samples: usize,
     pub(super) test_overlay: Arc<StdMutex<VecDeque<Vec<f32>>>>,
     pub(super) test_notify: Arc<Notify>,
@@ -114,9 +115,13 @@ impl DaemonRuntime {
                         }
                     }
                 }
+                let ducking = config.auto_ducking_enabled;
                 {
                     let mut guard = self.state.inner.write().await;
                     guard.config = config;
+                }
+                if let Ok(mut mixer) = self.state.mixer.lock() {
+                    mixer.set_ducking_enabled(ducking);
                 }
                 if let Err(e) = self.state.save_config().await {
                     return err_resp("config_save_failed", &e.to_string());
@@ -141,6 +146,8 @@ impl DaemonRuntime {
                 IpcResponse::PairingStarted {
                     pin: status.pin.unwrap_or_default(),
                     expires_in_secs: status.expires_in_secs,
+                    qr_svg: status.qr_svg,
+                    pair_uri: status.pair_uri,
                 }
             }
             IpcRequest::StopPairing => {
@@ -287,6 +294,11 @@ impl DaemonRuntime {
                     }
                 }
             }
+            IpcRequest::SetOutputMute { muted } => self.handle_output_mute(muted).await,
+            IpcRequest::ToggleOutputMute => {
+                let next = !self.state.current_output_mute().await;
+                self.handle_output_mute(next).await
+            }
             IpcRequest::RevokePeer { peer_id } => {
                 let disconnect_needed = {
                     let guard = self.state.inner.read().await;
@@ -337,6 +349,97 @@ impl DaemonRuntime {
             IpcRequest::Shutdown => IpcResponse::Ok {
                 message: "shutting down".into(),
             },
+        }
+    }
+
+    async fn handle_output_mute(&self, target_muted: bool) -> IpcResponse {
+        let (rx_running, has_active_senders, role, active_peer) = {
+            let guard = self.state.inner.read().await;
+            let target_peer = guard
+                .connected_peer_id
+                .as_ref()
+                .and_then(|id| guard.peers.iter().find(|p| &p.peer_id == id))
+                .or_else(|| {
+                    guard
+                        .peers
+                        .iter()
+                        .find(|p| p.auto_connect && p.control_port > 0)
+                })
+                .or_else(|| guard.peers.iter().find(|p| p.control_port > 0))
+                .cloned();
+            (
+                guard.receiver_running,
+                !guard.active_senders.is_empty(),
+                guard.config.role,
+                target_peer,
+            )
+        };
+
+        if rx_running || has_active_senders {
+            let (_, final_muted) = apply_local_output_mute(&self.state, target_muted).await;
+            return IpcResponse::Ok {
+                message: if final_muted {
+                    "output muted"
+                } else {
+                    "output unmuted"
+                }
+                .into(),
+            };
+        }
+
+        if let Some(live) = self.sender.lock().await.as_ref() {
+            let _ = live.remote_mute_tx.send(Some(target_muted));
+            self.state.publish_output_mute(target_muted).await;
+            return IpcResponse::Ok {
+                message: if target_muted {
+                    "remote speaker muted"
+                } else {
+                    "remote speaker unmuted"
+                }
+                .into(),
+            };
+        }
+
+        if role == DaemonRole::Sender {
+            if let Some(peer) = active_peer {
+                let addr_raw = format!("{}:{}", peer.last_addr, peer.control_port);
+                return match resolve_host_port(&addr_raw, DEFAULT_CONTROL_PORT) {
+                    Some(addr) => {
+                        match SenderControlClient::set_remote_output_mute_standalone(
+                            addr,
+                            &peer,
+                            target_muted,
+                        )
+                        .await
+                        {
+                            Ok((vol, final_muted)) => {
+                                self.state.publish_output_volume(vol).await;
+                                self.state.publish_output_mute(final_muted).await;
+                                IpcResponse::Ok {
+                                    message: if final_muted {
+                                        "remote speaker muted"
+                                    } else {
+                                        "remote speaker unmuted"
+                                    }
+                                    .into(),
+                                }
+                            }
+                            Err(e) => err_resp("mute_failed", &e.to_string()),
+                        }
+                    }
+                    None => err_resp("invalid_addr", "invalid peer address"),
+                };
+            }
+        }
+
+        let (_, final_muted) = apply_local_output_mute(&self.state, target_muted).await;
+        IpcResponse::Ok {
+            message: if final_muted {
+                "output muted"
+            } else {
+                "output unmuted"
+            }
+            .into(),
         }
     }
 

@@ -92,6 +92,7 @@ impl DaemonRuntime {
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let (remote_vol_tx, remote_vol_rx_master) = watch::channel::<Option<u8>>(None);
+        let (remote_mute_tx, remote_mute_rx_master) = watch::channel::<Option<bool>>(None);
         let test_overlay = Arc::new(StdMutex::new(VecDeque::<Vec<f32>>::new()));
         let test_notify = Arc::new(Notify::new());
         let overlay_bg = test_overlay.clone();
@@ -138,31 +139,52 @@ impl DaemonRuntime {
                     }
                 };
 
-                if let Some(initial_srv_vol) = ctrl.server_output_volume() {
-                    st.publish_output_volume(initial_srv_vol).await;
+                if let Some((v, m)) = ctrl.server_output_state() {
+                    st.publish_output_volume(v).await;
+                    st.publish_output_mute(m).await;
                 }
-                let mut srv_vol_sub = ctrl.subscribe_server_volume();
+                let mut srv_state_sub = ctrl.subscribe_server_output_state();
                 let st_vol_in = st.clone();
                 let vol_in_task = tokio::spawn(async move {
-                    let initial = *srv_vol_sub.borrow_and_update();
-                    if let Some(v) = initial {
+                    let initial = *srv_state_sub.borrow_and_update();
+                    if let Some((v, m)) = initial {
                         st_vol_in.publish_output_volume(v).await;
+                        st_vol_in.publish_output_mute(m).await;
                     }
-                    while srv_vol_sub.changed().await.is_ok() {
-                        let next = *srv_vol_sub.borrow_and_update();
-                        if let Some(v) = next {
+                    while srv_state_sub.changed().await.is_ok() {
+                        let next = *srv_state_sub.borrow_and_update();
+                        if let Some((v, m)) = next {
                             st_vol_in.publish_output_volume(v).await;
+                            st_vol_in.publish_output_mute(m).await;
                         }
                     }
                 });
 
                 let mut cli_vol_sub = remote_vol_rx_master.clone();
+                let mut cli_mute_sub = remote_mute_rx_master.clone();
                 let _ = cli_vol_sub.borrow_and_update();
+                let _ = cli_mute_sub.borrow_and_update();
                 let ctrl_vol_tx = ctrl.remote_vol_sender();
+                let ctrl_mute_tx = ctrl.remote_mute_sender();
                 let vol_out_task = tokio::spawn(async move {
-                    while cli_vol_sub.changed().await.is_ok() {
-                        if let Some(v) = *cli_vol_sub.borrow_and_update() {
-                            let _ = ctrl_vol_tx.send(Some(v));
+                    loop {
+                        tokio::select! {
+                            res = cli_vol_sub.changed() => {
+                                if res.is_err() {
+                                    break;
+                                }
+                                if let Some(v) = *cli_vol_sub.borrow_and_update() {
+                                    let _ = ctrl_vol_tx.send(Some(v));
+                                }
+                            }
+                            res = cli_mute_sub.changed() => {
+                                if res.is_err() {
+                                    break;
+                                }
+                                if let Some(m) = *cli_mute_sub.borrow_and_update() {
+                                    let _ = ctrl_mute_tx.send(Some(m));
+                                }
+                            }
                         }
                     }
                 });
@@ -361,6 +383,7 @@ impl DaemonRuntime {
         *self.sender.lock().await = Some(LiveSender {
             cancel_tx,
             remote_vol_tx,
+            remote_mute_tx,
             frame_samples,
             test_overlay,
             test_notify,

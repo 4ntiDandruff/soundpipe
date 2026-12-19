@@ -2,7 +2,7 @@ use soundpipe_proto::ipc::{DaemonRole, IpcResponse};
 
 use crate::state::DaemonState;
 
-use super::{read_sink_volume_pct, set_sink_unity_and_avrcp};
+use super::{read_sink_volume_and_mute, set_sink_unity_and_avrcp};
 
 pub async fn run_gain_guard_fix(state: &DaemonState, action: &str) -> IpcResponse {
     match action {
@@ -55,22 +55,33 @@ pub async fn refresh_gain_guard(
                 return;
             }
             let sink = output_sink.unwrap_or_default();
-            let vol = read_sink_volume_pct(&sink).await.ok();
-            let changed = {
+            let live = read_sink_volume_and_mute(&sink).await.ok();
+            let mixer_muted = state
+                .mixer
+                .lock()
+                .map(|m| m.is_master_muted())
+                .unwrap_or(false);
+            let (vol_changed, mute_changed) = {
                 let mut guard = state.inner.write().await;
                 guard.active_alerts.clear();
                 guard.active_bt_codec = None;
-                if let Some(v) = vol {
-                    let prev = guard.output_volume_pct;
+                if let Some((v, m)) = live {
+                    let eff_m = m || mixer_muted;
+                    let pv = guard.output_volume_pct;
+                    let pm = guard.output_muted;
                     guard.output_volume_pct = v;
-                    prev != v
+                    guard.output_muted = eff_m;
+                    (pv != v, pm != eff_m)
                 } else {
-                    false
+                    (false, false)
                 }
             };
-            if changed {
-                if let Some(v) = vol {
+            if let Some((v, m)) = live {
+                if vol_changed {
                     let _ = state.output_volume_tx.send(v);
+                }
+                if mute_changed {
+                    let _ = state.output_mute_tx.send(m || mixer_muted);
                 }
             }
         }

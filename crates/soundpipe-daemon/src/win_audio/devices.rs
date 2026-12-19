@@ -140,12 +140,30 @@ pub fn list_output_sinks() -> Result<Vec<SinkInfo>, AudioError> {
     Ok(sinks)
 }
 
-pub fn read_sink_volume_pct_blocking(sink: &str) -> Result<u8, AudioError> {
+pub fn read_sink_volume_and_mute_blocking(sink: &str) -> Result<(u8, bool), AudioError> {
     let _com = ComGuard::init_mta()?;
     let enumerator = create_enumerator()?;
     let dev = resolve_render_device(&enumerator, Some(sink))?;
-    let (pct, _) = read_device_volume_and_mute(&dev);
+    Ok(read_device_volume_and_mute(&dev))
+}
+
+pub fn read_sink_volume_pct_blocking(sink: &str) -> Result<u8, AudioError> {
+    let (pct, _) = read_sink_volume_and_mute_blocking(sink)?;
     Ok(pct)
+}
+
+pub fn set_sink_mute_blocking(sink: &str, muted: bool) -> Result<bool, AudioError> {
+    let _com = ComGuard::init_mta()?;
+    let enumerator = create_enumerator()?;
+    let dev = resolve_render_device(&enumerator, Some(sink))?;
+    unsafe {
+        let vol = dev
+            .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+            .map_err(|e| AudioError::PipeWire(format!("IAudioEndpointVolume failed: {e}")))?;
+        vol.SetMute(muted, std::ptr::null())
+            .map_err(|e| AudioError::PipeWire(format!("SetMute failed: {e}")))?;
+    }
+    Ok(muted)
 }
 
 pub fn set_sink_volume_pct_blocking(sink: &str, pct: u8) -> Result<u8, AudioError> {
@@ -193,13 +211,22 @@ pub fn spawn_windows_volume_watcher(
                     if !running {
                         continue;
                     }
-                    if let Ok(Ok(live)) = tokio::task::spawn_blocking(move || {
-                        read_sink_volume_pct_blocking(&sink)
+                    if let Ok(Ok((live_vol, live_muted))) = tokio::task::spawn_blocking(move || {
+                        read_sink_volume_and_mute_blocking(&sink)
                     })
                     .await
                     {
-                        if live != state.current_output_volume().await {
-                            state.publish_output_volume(live).await;
+                        if live_vol != state.current_output_volume().await {
+                            state.publish_output_volume(live_vol).await;
+                        }
+                        let mixer_muted = state
+                            .mixer
+                            .lock()
+                            .map(|m| m.is_master_muted())
+                            .unwrap_or(false);
+                        let eff_muted = live_muted || mixer_muted;
+                        if eff_muted != state.current_output_mute().await {
+                            state.publish_output_mute(eff_muted).await;
                         }
                     }
                 }

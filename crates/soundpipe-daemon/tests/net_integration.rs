@@ -627,3 +627,138 @@ async fn test_linux_sender_2way_remote_volume_sync_in_session_and_standalone() {
 
     ctrl_srv.shutdown();
 }
+
+
+#[tokio::test]
+async fn test_2way_panic_mute_preserves_volume_and_syncs_across_nodes() {
+    use soundpipe_daemon::runtime::DaemonRuntime;
+    use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+
+    let dir = tempdir().unwrap();
+    let srv_state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    srv_state.publish_output_volume(75).await;
+    srv_state.publish_output_mute(false).await;
+    let runtime = DaemonRuntime::new(srv_state.clone());
+
+    let ctrl_srv = ReceiverControlServer::bind(
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+        47101,
+        srv_state.clone(),
+        KeepaliveConfig::default(),
+    )
+    .await
+    .unwrap();
+    let addr = ctrl_srv.local_addr();
+
+    let pin = srv_state
+        .start_pairing(Duration::from_secs(60))
+        .await
+        .pin
+        .unwrap();
+    let peer = SenderControlClient::pair(addr, &pin, "mute-sync-sender")
+        .await
+        .unwrap();
+
+    let (_cancel_tx, cancel_rx) = watch::channel(false);
+    let active = SenderControlClient::connect(
+        addr,
+        &peer,
+        TransportMode::LanPcm,
+        25,
+        160,
+        KeepaliveConfig::default(),
+        cancel_rx,
+    )
+    .await
+    .unwrap();
+
+    let mut srv_state_rx = active.subscribe_server_output_state();
+    // Initial sync: (75, false)
+    let init = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(st) = *srv_state_rx.borrow_and_update() {
+                return st;
+            }
+            srv_state_rx.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(init, (75, false));
+
+    // Sender mutes server -> server mixer & state muted=true, volume stays 75%
+    active.set_remote_output_mute(true);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if srv_state.current_output_mute().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(srv_state.current_output_volume().await, 75);
+    assert!(srv_state.mixer.lock().unwrap().is_master_muted());
+
+    // ToggleOutputMute via daemon IPC -> unmutes server, preserves 75%, broadcasts (75, false) to Sender
+    let resp = runtime.handle_request(IpcRequest::ToggleOutputMute).await;
+    assert!(matches!(resp, IpcResponse::Ok { .. }), "unexpected resp: {resp:?}");
+    assert!(!srv_state.current_output_mute().await);
+    assert_eq!(srv_state.current_output_volume().await, 75);
+    assert!(!srv_state.mixer.lock().unwrap().is_master_muted());
+
+    let synced_cli = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if *srv_state_rx.borrow_and_update() == Some((75, false)) {
+                return (75u8, false);
+            }
+            srv_state_rx.changed().await.ok();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(synced_cli, (75, false));
+
+    // Standalone mute command while idle
+    active.shutdown();
+    let (vol, muted) = SenderControlClient::set_remote_output_mute_standalone(addr, &peer, true)
+        .await
+        .unwrap();
+    assert_eq!((vol, muted), (75, true));
+    assert!(srv_state.current_output_mute().await);
+    assert_eq!(srv_state.current_output_volume().await, 75);
+
+    ctrl_srv.shutdown();
+}
+
+#[tokio::test]
+async fn test_start_pairing_returns_valid_qr_svg_and_uri() {
+    use soundpipe_daemon::runtime::DaemonRuntime;
+    use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+    use soundpipe_proto::qr::parse_pairing_uri;
+
+    let dir = tempdir().unwrap();
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    let runtime = DaemonRuntime::new(state);
+
+    let resp = runtime.handle_request(IpcRequest::StartPairing).await;
+    match resp {
+        IpcResponse::PairingStarted {
+            pin,
+            expires_in_secs,
+            qr_svg,
+            pair_uri,
+        } => {
+            assert_eq!(pin.len(), 6);
+            assert!(expires_in_secs > 0);
+            let uri = pair_uri.expect("pair_uri must be present");
+            let (addr, parsed_pin) = parse_pairing_uri(&uri).expect("valid pairing URI");
+            assert_eq!(parsed_pin, pin);
+            assert!(addr.contains(':'), "addr must include port: {addr}");
+            let svg = qr_svg.expect("qr_svg must be present");
+            assert!(svg.starts_with("<svg ") && svg.contains("<path ") && !svg.contains("stroke="));
+        }
+        other => panic!("expected PairingStarted, got {other:?}"),
+    }
+}

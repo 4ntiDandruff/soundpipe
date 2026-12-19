@@ -57,3 +57,49 @@ fn test_cli_rejects_trim_over_100_and_invalid_start_receiver_flags() {
         .expect("run start-receiver --sink");
     assert_eq!(out2.status.code(), Some(2));
 }
+
+
+#[tokio::test]
+async fn test_cli_mute_output_toggle_and_explicit() {
+    let dir = tempdir().unwrap();
+    let sock_path = dir.path().join("soundpipe-mute-cli.sock");
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    state.publish_output_volume(75).await;
+    let runtime = DaemonRuntime::new(state.clone());
+    let (shutdown_tx, _) = watch::channel(false);
+
+    let srv = IpcServerHandle::bind(sock_path.clone(), runtime, shutdown_tx)
+        .await
+        .unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_soundpipe-ctl");
+    let sock_str = sock_path.to_string_lossy().to_string();
+
+    let s1 = sock_str.clone();
+    let out1 = tokio::task::spawn_blocking(move || {
+        Command::new(bin)
+            .args(["--socket", &s1, "mute-output", "on", "--json"])
+            .output()
+            .expect("run mute-output on")
+    })
+    .await
+    .unwrap();
+    assert!(out1.status.success(), "stderr={}", String::from_utf8_lossy(&out1.stderr));
+    assert!(state.current_output_mute().await);
+    assert_eq!(state.current_output_volume().await, 75);
+
+    let s2 = sock_str.clone();
+    let out2 = tokio::task::spawn_blocking(move || {
+        Command::new(bin)
+            .args(["--socket", &s2, "mute-output", "toggle", "--json"])
+            .output()
+            .expect("run mute-output toggle")
+    })
+    .await
+    .unwrap();
+    assert!(out2.status.success(), "stderr={}", String::from_utf8_lossy(&out2.stderr));
+    assert!(!state.current_output_mute().await);
+    assert_eq!(state.current_output_volume().await, 75);
+
+    srv.shutdown();
+}

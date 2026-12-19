@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 
 use super::pair_server::handle_pair_server;
 use super::{decode_fixed_32, now_ms, KeepaliveConfig};
-use crate::audio_platform::{read_sink_volume_pct, set_sink_volume_pct};
+use crate::audio_platform::{read_sink_volume_and_mute, set_sink_mute, set_sink_volume_pct};
 use crate::net_media::ReceiverMediaSession;
 use crate::state::{ActiveSenderMeta, DaemonState};
 use crate::DaemonError;
@@ -231,16 +231,36 @@ async fn handle_auth_and_session(
         .map_err(|_| DaemonError::Auth("stream_open timeout".into()))??;
     match open_msg {
         ControlMsg::GetOutputVolume => {
-            let cur = read_current_output_volume(state).await;
-            let _ = write_frame(stream, &ControlMsg::OutputVolumeChanged { volume_pct: cur }).await;
+            let (cur_vol, cur_muted) = read_current_output_state(state).await;
+            let _ = write_frame(
+                stream,
+                &ControlMsg::OutputVolumeChanged {
+                    volume_pct: cur_vol,
+                    muted: cur_muted,
+                },
+            )
+            .await;
             return Ok(());
         }
         ControlMsg::SetOutputVolume { volume_pct } => {
-            let clamped = apply_remote_output_volume(state, volume_pct).await;
+            let (clamped, muted) = apply_remote_output_volume(state, volume_pct).await;
             let _ = write_frame(
                 stream,
                 &ControlMsg::OutputVolumeChanged {
                     volume_pct: clamped,
+                    muted,
+                },
+            )
+            .await;
+            return Ok(());
+        }
+        ControlMsg::SetOutputMute { muted } => {
+            let (vol, final_muted) = apply_local_output_mute(state, muted).await;
+            let _ = write_frame(
+                stream,
+                &ControlMsg::OutputVolumeChanged {
+                    volume_pct: vol,
+                    muted: final_muted,
                 },
             )
             .await;
@@ -257,6 +277,7 @@ async fn handle_auth_and_session(
         frame_ms,
         target_jitter_ms,
         bitrate_kbps: _,
+        is_mic,
     } = open_msg
     else {
         return Err(DaemonError::Auth("expected stream_open".into()));
@@ -330,6 +351,7 @@ async fn handle_auth_and_session(
         let mut mixer = state.mixer.lock().expect("mixer lock poisoned");
         mixer.upsert_sender(sender_id, u32::from(target_jitter_ms.clamp(20, 200)));
         mixer.set_trim(sender_id, f32::from(peer.trim_pct.min(100)) / 100.0);
+        mixer.set_sender_is_mic(sender_id, is_mic);
     }
 
     let ready_res = write_frame(
@@ -357,14 +379,17 @@ async fn handle_auth_and_session(
         return ready_res.map_err(DaemonError::from);
     }
 
-    // Push initial server output volume so connected sender UIs sync immediately
-    let initial_vol = read_current_output_volume(state).await;
+    // Push initial server output volume + mute state so connected sender UIs sync immediately
+    let (initial_vol, initial_muted) = read_current_output_state(state).await;
     let mut vol_rx = state.output_volume_tx.subscribe();
+    let mut mute_rx = state.output_mute_tx.subscribe();
     let _ = vol_rx.borrow_and_update();
+    let _ = mute_rx.borrow_and_update();
     let _ = write_frame(
         stream,
         &ControlMsg::OutputVolumeChanged {
             volume_pct: initial_vol,
+            muted: initial_muted,
         },
     )
     .await;
@@ -390,10 +415,30 @@ async fn handle_auth_and_session(
             res = vol_rx.changed() => {
                 if res.is_ok() {
                     let latest_vol = *vol_rx.borrow_and_update();
+                    let latest_muted = state.current_output_mute().await;
                     if write_frame(
                         stream,
                         &ControlMsg::OutputVolumeChanged {
                             volume_pct: latest_vol,
+                            muted: latest_muted,
+                        },
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+            res = mute_rx.changed() => {
+                if res.is_ok() {
+                    let latest_muted = *mute_rx.borrow_and_update();
+                    let latest_vol = state.current_output_volume().await;
+                    if write_frame(
+                        stream,
+                        &ControlMsg::OutputVolumeChanged {
+                            volume_pct: latest_vol,
+                            muted: latest_muted,
                         },
                     )
                     .await
@@ -424,22 +469,48 @@ async fn handle_auth_and_session(
                     }
                     Ok(ControlMsg::GetOutputVolume) => {
                         last_seen = Instant::now();
-                        let cur = read_current_output_volume(state).await;
-                        if write_frame(stream, &ControlMsg::OutputVolumeChanged { volume_pct: cur })
-                            .await
-                            .is_err()
+                        let (cur_vol, cur_muted) = read_current_output_state(state).await;
+                        if write_frame(
+                            stream,
+                            &ControlMsg::OutputVolumeChanged {
+                                volume_pct: cur_vol,
+                                muted: cur_muted,
+                            },
+                        )
+                        .await
+                        .is_err()
                         {
                             break;
                         }
                     }
                     Ok(ControlMsg::SetOutputVolume { volume_pct }) => {
                         last_seen = Instant::now();
-                        let clamped = apply_remote_output_volume(state, volume_pct).await;
+                        let (clamped, cur_muted) =
+                            apply_remote_output_volume(state, volume_pct).await;
                         let _ = vol_rx.borrow_and_update();
+                        let _ = mute_rx.borrow_and_update();
                         if write_frame(
                             stream,
                             &ControlMsg::OutputVolumeChanged {
                                 volume_pct: clamped,
+                                muted: cur_muted,
+                            },
+                        )
+                        .await
+                        .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Ok(ControlMsg::SetOutputMute { muted }) => {
+                        last_seen = Instant::now();
+                        let (cur_vol, final_muted) = apply_local_output_mute(state, muted).await;
+                        let _ = mute_rx.borrow_and_update();
+                        if write_frame(
+                            stream,
+                            &ControlMsg::OutputVolumeChanged {
+                                volume_pct: cur_vol,
+                                muted: final_muted,
                             },
                         )
                         .await
@@ -472,7 +543,7 @@ async fn handle_auth_and_session(
     Ok(())
 }
 
-async fn read_current_output_volume(state: &DaemonState) -> u8 {
+async fn read_current_output_state(state: &DaemonState) -> (u8, bool) {
     let (running, sink) = {
         let guard = state.inner.read().await;
         (
@@ -481,15 +552,25 @@ async fn read_current_output_volume(state: &DaemonState) -> u8 {
         )
     };
     if running {
-        if let Ok(live) = read_sink_volume_pct(&sink).await {
-            state.publish_output_volume(live).await;
-            return live;
+        if let Ok((live_vol, live_muted)) = read_sink_volume_and_mute(&sink).await {
+            let mixer_muted = state
+                .mixer
+                .lock()
+                .map(|m| m.is_master_muted())
+                .unwrap_or(false);
+            let eff_muted = live_muted || mixer_muted;
+            state.publish_output_volume(live_vol).await;
+            state.publish_output_mute(eff_muted).await;
+            return (live_vol, eff_muted);
         }
     }
-    state.current_output_volume().await
+    (
+        state.current_output_volume().await,
+        state.current_output_mute().await,
+    )
 }
 
-async fn apply_remote_output_volume(state: &DaemonState, volume_pct: u8) -> u8 {
+async fn apply_remote_output_volume(state: &DaemonState, volume_pct: u8) -> (u8, bool) {
     let clamped = volume_pct.min(100);
     let (running, sink) = {
         let guard = state.inner.read().await;
@@ -504,5 +585,41 @@ async fn apply_remote_output_volume(state: &DaemonState, volume_pct: u8) -> u8 {
         clamped
     };
     state.publish_output_volume(final_pct).await;
-    final_pct
+    if clamped > 0 && state.current_output_mute().await {
+        if let Ok(mut mixer) = state.mixer.lock() {
+            mixer.set_master_muted(false);
+        }
+        state.publish_output_mute(false).await;
+    }
+    (final_pct, state.current_output_mute().await)
+}
+
+pub(crate) async fn apply_local_output_mute(state: &DaemonState, muted: bool) -> (u8, bool) {
+    let (running, sink) = {
+        let guard = state.inner.read().await;
+        (
+            guard.receiver_running,
+            guard.config.output_sink.clone().unwrap_or_default(),
+        )
+    };
+    if muted {
+        if let Ok(mut mixer) = state.mixer.lock() {
+            mixer.set_master_muted(true);
+        }
+        if running {
+            // Wait for 5 ms DSP anti-pop ramp to settle at 0.0 before hardware/OS mute
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let _ = set_sink_mute(&sink, true).await;
+        }
+        state.publish_output_mute(true).await;
+    } else {
+        if running {
+            let _ = set_sink_mute(&sink, false).await;
+        }
+        if let Ok(mut mixer) = state.mixer.lock() {
+            mixer.set_master_muted(false);
+        }
+        state.publish_output_mute(false).await;
+    }
+    (state.current_output_volume().await, muted)
 }

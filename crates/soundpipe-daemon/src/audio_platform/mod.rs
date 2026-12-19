@@ -84,6 +84,22 @@ pub async fn read_sink_volume_pct(sink: &str) -> Result<u8, AudioError> {
     }
 }
 
+pub async fn read_sink_volume_and_mute(sink: &str) -> Result<(u8, bool), AudioError> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::bluez_guard::read_sink_volume_and_mute(sink).await
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let sink_owned = sink.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::win_audio::read_sink_volume_and_mute_blocking(&sink_owned)
+        })
+        .await
+        .map_err(|e| AudioError::PipeWire(e.to_string()))?
+    }
+}
+
 pub async fn set_sink_volume_pct(sink: &str, pct: u8) -> Result<u8, AudioError> {
     #[cfg(target_os = "linux")]
     {
@@ -94,6 +110,22 @@ pub async fn set_sink_volume_pct(sink: &str, pct: u8) -> Result<u8, AudioError> 
         let sink_owned = sink.to_string();
         tokio::task::spawn_blocking(move || {
             crate::win_audio::set_sink_volume_pct_blocking(&sink_owned, pct)
+        })
+        .await
+        .map_err(|e| AudioError::PipeWire(e.to_string()))?
+    }
+}
+
+pub async fn set_sink_mute(sink: &str, muted: bool) -> Result<bool, AudioError> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::bluez_guard::set_sink_mute(sink, muted).await
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let sink_owned = sink.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::win_audio::set_sink_mute_blocking(&sink_owned, muted)
         })
         .await
         .map_err(|e| AudioError::PipeWire(e.to_string()))?

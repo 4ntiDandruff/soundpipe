@@ -139,16 +139,43 @@ pub async fn set_sink_unity_and_avrcp(sink_node_name: &str) -> Result<(), AudioE
     Ok(())
 }
 
-pub async fn read_sink_volume_pct(sink_node_name: &str) -> Result<u8, AudioError> {
+pub async fn read_sink_volume_and_mute(sink_node_name: &str) -> Result<(u8, bool), AudioError> {
     let sink_owned = sink_node_name.to_string();
-    tokio::task::spawn_blocking(move || -> Result<u8, AudioError> {
+    tokio::task::spawn_blocking(move || -> Result<(u8, bool), AudioError> {
         let dump = run_pw_dump()?;
         let info = inspect_receiver_graph(&dump, &sink_owned, None);
-        Ok(if info.muted {
-            0
+        Ok((info.volume_pct.min(100), info.muted))
+    })
+    .await
+    .map_err(|e| AudioError::PipeWire(format!("spawn_blocking failed: {e}")))?
+}
+
+pub async fn read_sink_volume_pct(sink_node_name: &str) -> Result<u8, AudioError> {
+    let (vol, _) = read_sink_volume_and_mute(sink_node_name).await?;
+    Ok(vol)
+}
+
+pub async fn set_sink_mute(sink_node_name: &str, muted: bool) -> Result<bool, AudioError> {
+    let sink_owned = sink_node_name.to_string();
+    tokio::task::spawn_blocking(move || -> Result<bool, AudioError> {
+        let dump = run_pw_dump()?;
+        let resolved = inspect_receiver_graph(&dump, &sink_owned, None).resolved_sink;
+        let target = if resolved.is_empty() {
+            sink_owned
         } else {
-            info.volume_pct.min(100)
-        })
+            resolved
+        };
+        let Some(id) = find_node_id_by_name(&dump, &target) else {
+            return Err(AudioError::PipeWire(format!(
+                "output sink '{target}' not found"
+            )));
+        };
+        let id_str = id.to_string();
+        let arg = if muted { "1" } else { "0" };
+        let _ = Command::new("wpctl")
+            .args(["set-mute", &id_str, arg])
+            .status();
+        Ok(muted)
     })
     .await
     .map_err(|e| AudioError::PipeWire(format!("spawn_blocking failed: {e}")))?

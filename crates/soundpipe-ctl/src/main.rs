@@ -20,6 +20,7 @@ fn usage() {
            trim <sender-id> <0..100>\n  \
            mute <sender-id> <on|off>\n  \
            volume <0..100>\n  \
+           mute-output <on|off|toggle>\n  \
            peers\n  \
            revoke <peer-id>\n  \
            undo-revoke <peer-id>\n  \
@@ -242,6 +243,12 @@ fn build_request(args: &[String]) -> Result<IpcRequest, String> {
                 .ok_or("usage: volume <0..100>")?;
             Ok(IpcRequest::SetOutputVolume { volume_pct })
         }
+        "mute-output" => match args.get(1).map(String::as_str) {
+            Some("on" | "true" | "1") => Ok(IpcRequest::SetOutputMute { muted: true }),
+            Some("off" | "false" | "0") => Ok(IpcRequest::SetOutputMute { muted: false }),
+            Some("toggle") | None => Ok(IpcRequest::ToggleOutputMute),
+            _ => Err("usage: mute-output <on|off|toggle>".into()),
+        },
         "revoke" => {
             let peer_id = args.get(1).cloned().ok_or("usage: revoke <peer-id>")?;
             Ok(IpcRequest::RevokePeer { peer_id })
@@ -307,11 +314,13 @@ fn print_human(cmd: &str, resp: &IpcResponse) {
                 return;
             }
             println!(
-                "role={:?} receiver_running={} connected={} mode={:?} senders={} alerts={}",
+                "role={:?} receiver_running={} connected={} mode={:?} vol={}% muted={} senders={} alerts={}",
                 st.role,
                 st.receiver_running,
                 st.telemetry.connected,
                 st.telemetry.mode,
+                st.telemetry.output_volume_pct,
+                st.telemetry.output_muted,
                 st.telemetry.senders.len(),
                 st.telemetry.alerts.len()
             );
@@ -329,7 +338,14 @@ fn print_human(cmd: &str, resp: &IpcResponse) {
         IpcResponse::PairingStarted {
             pin,
             expires_in_secs,
-        } => println!("[+] Pairing PIN: {pin} (expires in {expires_in_secs}s)"),
+            pair_uri,
+            ..
+        } => {
+            println!("[+] Pairing PIN: {pin} (expires in {expires_in_secs}s)");
+            if let Some(uri) = pair_uri {
+                println!("[*] Pair URI: {uri}");
+            }
+        }
         IpcResponse::Paired { peer } => {
             println!(
                 "[+] Paired: {} ({}) at {}:{}",
