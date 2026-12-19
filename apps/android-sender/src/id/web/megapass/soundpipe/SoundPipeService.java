@@ -12,6 +12,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
+import android.media.MediaMetadata;
 import android.media.VolumeProvider;
 import android.media.projection.MediaProjection;
 import android.media.session.MediaSession;
@@ -23,7 +25,12 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.Log;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -77,6 +84,8 @@ public final class SoundPipeService extends Service {
     private MediaProjection.Callback projectionCallback;
     private MediaSession mediaSession;
     private RemoteVolumeProvider remoteVolumeProvider;
+    private PlaybackPriorityCallback playbackPriorityCallback;
+    private Vibrator vibrator;
     private VolumeGuardReceiver volumeGuardReceiver;
     private boolean volumeGuardRegistered = false;
     private volatile long lastMuteEnforceMs = 0L;
@@ -146,7 +155,7 @@ public final class SoundPipeService extends Service {
         RemoteVolumeProvider vp = this.remoteVolumeProvider;
         if (vp != null) {
             try {
-                vp.setCurrentVolume(clamped);
+                vp.setCurrentVolume(Math.round(clamped / 5.0f));
             } catch (Exception e) {
                 Log.w(TAG, "RemoteVolumeProvider update warning", e);
             }
@@ -184,6 +193,52 @@ public final class SoundPipeService extends Service {
 
     public void adjustVolumeByStep(int delta) {
         applyVolumePct(this.activeVolumePct + delta, true);
+    }
+
+    public void adjustVolumeFromGlobalKey(int delta) {
+        applyVolumePct(this.activeVolumePct + delta, true);
+        triggerTickHaptic();
+        MediaSession session = this.mediaSession;
+        if (session != null) {
+            try {
+                // Show Android's native remote volume bar cleanly without shifting local STREAM_MUSIC
+                session.getController().adjustVolume(0, AudioManager.FLAG_SHOW_UI);
+            } catch (Exception e) {
+                Log.w(TAG, "Remote volume UI overlay warning", e);
+            }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void initServiceVibrator() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getSystemService(VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) vibrator = vm.getDefaultVibrator();
+            } else {
+                vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void triggerTickHaptic() {
+        Vibrator vib = this.vibrator;
+        if (vib == null || !vib.hasVibrator()) return;
+        try {
+            VibrationEffect fx = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK);
+            if (Build.VERSION.SDK_INT >= 33) {
+                VibrationAttributes attrs =
+                        new VibrationAttributes.Builder()
+                                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                                .build();
+                vib.vibrate(fx, attrs);
+            } else {
+                vib.vibrate(fx);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     public int readPhoneMediaVolumePct() {
@@ -247,8 +302,22 @@ public final class SoundPipeService extends Service {
         stopRemoteMediaSessionLocked();
         try {
             MediaSession session = new MediaSession(this, "SoundPipeCast");
-            RemoteVolumeProvider vp = new RemoteVolumeProvider(this, activeVolumePct);
+            // Mandatory in AOSP MediaSession: without setCallback(), mCallback stays null
+            // and VolumeProvider.onAdjustVolume()/onSetVolumeTo() are silently dropped!
+            session.setCallback(new RemoteSessionCallback(this), mainHandler);
+            int step20 = Math.round(activeVolumePct / 5.0f);
+            RemoteVolumeProvider vp = new RemoteVolumeProvider(this, step20);
             session.setPlaybackToRemote(vp);
+            String label =
+                    (activePeerName != null && !activePeerName.isEmpty())
+                            ? "SoundPipe · " + activePeerName
+                            : "SoundPipe Speaker";
+            MediaMetadata meta =
+                    new MediaMetadata.Builder()
+                            .putString(MediaMetadata.METADATA_KEY_TITLE, label)
+                            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Remote Speaker")
+                            .build();
+            session.setMetadata(meta);
             PlaybackState state =
                     new PlaybackState.Builder()
                             .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
@@ -258,12 +327,54 @@ public final class SoundPipeService extends Service {
             session.setActive(true);
             this.remoteVolumeProvider = vp;
             this.mediaSession = session;
+            registerPlaybackPriorityCallbackLocked();
         } catch (Exception e) {
             Log.w(TAG, "MediaSession remote volume setup warning", e);
         }
     }
 
+    private void registerPlaybackPriorityCallbackLocked() {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null || playbackPriorityCallback != null) return;
+        playbackPriorityCallback = new PlaybackPriorityCallback(this);
+        try {
+            am.registerAudioPlaybackCallback(playbackPriorityCallback, mainHandler);
+        } catch (Exception e) {
+            Log.w(TAG, "AudioPlaybackCallback register warning", e);
+            playbackPriorityCallback = null;
+        }
+    }
+
+    private void unregisterPlaybackPriorityCallbackLocked() {
+        PlaybackPriorityCallback cb = this.playbackPriorityCallback;
+        this.playbackPriorityCallback = null;
+        if (cb == null) return;
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            try {
+                am.unregisterAudioPlaybackCallback(cb);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    void reinforceMediaSessionPriority() {
+        MediaSession session = this.mediaSession;
+        if (!streaming || session == null) return;
+        try {
+            PlaybackState state =
+                    new PlaybackState.Builder()
+                            .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_STOP)
+                            .build();
+            session.setPlaybackState(state);
+            session.setActive(true);
+        } catch (Exception ignored) {
+        }
+    }
+
     private void stopRemoteMediaSessionLocked() {
+        unregisterPlaybackPriorityCallbackLocked();
         MediaSession session = this.mediaSession;
         this.mediaSession = null;
         this.remoteVolumeProvider = null;
@@ -284,8 +395,24 @@ public final class SoundPipeService extends Service {
         peerStore = new PeerStore(this);
         activeVolumePct = peerStore.getVolumePct();
         scheduler = Executors.newSingleThreadScheduledExecutor();
+        initServiceVibrator();
         ensureChannel();
         registerVolumeGuard();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Keep active foreground streaming alive when user swipes SoundPipe from Recents.
+        if (streaming) {
+            try {
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                if (nm != null) {
+                    nm.notify(NOTIF_ID, buildNotification(activePeerName, activeSourceMode));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        super.onTaskRemoved(rootIntent);
     }
 
     private void registerVolumeGuard() {
@@ -379,11 +506,11 @@ public final class SoundPipeService extends Service {
             return START_STICKY;
         }
         if (ACTION_VOL_UP.equals(action)) {
-            adjustVolumeByStep(15);
+            adjustVolumeByStep(10);
             return START_STICKY;
         }
         if (ACTION_VOL_DOWN.equals(action)) {
-            adjustVolumeByStep(-15);
+            adjustVolumeByStep(-10);
             return START_STICKY;
         }
         if (ACTION_START.equals(action)) {
@@ -455,6 +582,13 @@ public final class SoundPipeService extends Service {
             this.activeVolumePct = initPct;
             NativeBridge.nativeSetGain(handle, 1.0f);
             startRemoteMediaSessionLocked();
+            try {
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                if (nm != null) {
+                    nm.notify(NOTIF_ID, buildNotification(peerName, sourceMode));
+                }
+            } catch (Exception ignored) {
+            }
             if ("media".equals(sourceMode)) {
                 mutePhoneSpeakerForMediaLocked();
             } else {
@@ -774,6 +908,7 @@ public final class SoundPipeService extends Service {
                         CHANNEL_ID, "SoundPipe Live Audio", NotificationManager.IMPORTANCE_LOW);
         ch.setDescription("Active low-latency audio streaming to Linux receiver");
         ch.setShowBadge(false);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
     }
 
@@ -803,16 +938,31 @@ public final class SoundPipeService extends Service {
                         this, 3, volUpIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         String srcLabel = "mic".equals(sourceMode) ? "Mic" : "Media";
-        return new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_soundpipe)
-                .setContentTitle("SoundPipe · Vol " + activeVolumePct + "%")
-                .setContentText("Streaming " + srcLabel + " to " + peerName)
-                .setOngoing(true)
-                .setContentIntent(openPi)
-                .addAction(new Notification.Action.Builder(null, "Vol -", volDownPi).build())
-                .addAction(new Notification.Action.Builder(null, "Vol +", volUpPi).build())
-                .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build())
-                .build();
+        Notification.Builder nb =
+                new Notification.Builder(this, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_stat_soundpipe)
+                        .setContentTitle("SoundPipe · Vol " + activeVolumePct + "%")
+                        .setContentText("Streaming " + srcLabel + " to " + peerName)
+                        .setCategory(Notification.CATEGORY_TRANSPORT)
+                        .setVisibility(Notification.VISIBILITY_PUBLIC)
+                        .setOngoing(true)
+                        .setAutoCancel(false)
+                        .setOnlyAlertOnce(true)
+                        .setContentIntent(openPi)
+                        .addAction(new Notification.Action.Builder(null, "Vol -", volDownPi).build())
+                        .addAction(new Notification.Action.Builder(null, "Vol +", volUpPi).build())
+                        .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            nb.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        MediaSession session = this.mediaSession;
+        if (session != null) {
+            nb.setStyle(
+                    new Notification.MediaStyle()
+                            .setMediaSession(session.getSessionToken())
+                            .setShowActionsInCompactView(0, 1, 2));
+        }
+        return nb.build();
     }
 
     private void notifyStateChanged() {
@@ -858,24 +1008,53 @@ public final class SoundPipeService extends Service {
         }
     }
 
+    private static final class RemoteSessionCallback extends MediaSession.Callback {
+        private final SoundPipeService service;
+
+        RemoteSessionCallback(SoundPipeService service) {
+            this.service = service;
+        }
+
+        @Override
+        public void onStop() {
+            service.stopEverythingAndSelf();
+        }
+    }
+
+    private static final class PlaybackPriorityCallback extends AudioManager.AudioPlaybackCallback {
+        private final SoundPipeService service;
+
+        PlaybackPriorityCallback(SoundPipeService service) {
+            this.service = service;
+        }
+
+        @Override
+        public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+            service.reinforceMediaSessionPriority();
+        }
+    }
+
     private static final class RemoteVolumeProvider extends VolumeProvider {
         private final SoundPipeService service;
 
-        RemoteVolumeProvider(SoundPipeService service, int initialPct) {
-            super(VOLUME_CONTROL_ABSOLUTE, 100, Math.max(0, Math.min(100, initialPct)));
+        RemoteVolumeProvider(SoundPipeService service, int initialStep20) {
+            super(VOLUME_CONTROL_ABSOLUTE, 20, Math.max(0, Math.min(20, initialStep20)));
             this.service = service;
         }
 
         @Override
         public void onSetVolumeTo(int volume) {
-            service.applyVolumePct(volume, true);
+            int pct = Math.max(0, Math.min(100, volume * 5));
+            service.applyVolumePct(pct, true);
+            service.triggerTickHaptic();
         }
 
         @Override
         public void onAdjustVolume(int direction) {
-            int delta = direction > 0 ? 7 : (direction < 0 ? -7 : 0);
+            int delta = direction > 0 ? 5 : (direction < 0 ? -5 : 0);
             if (delta != 0) {
                 service.adjustVolumeByStep(delta);
+                service.triggerTickHaptic();
             }
         }
     }

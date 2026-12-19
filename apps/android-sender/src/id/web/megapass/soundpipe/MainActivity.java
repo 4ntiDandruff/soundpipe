@@ -227,6 +227,9 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (SoundPipeService.isRunningStreaming() && VolumeKeyAccessibilityService.isEnabled()) {
+            return super.onKeyDown(keyCode, event);
+        }
         boolean hasTarget =
                 SoundPipeService.isRunningStreaming()
                         || peerStore.findPeer(peerStore.getSelectedPeerId()) != null;
@@ -237,7 +240,8 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                         (svc != null && SoundPipeService.isRunningStreaming())
                                 ? svc.getActiveVolumePct()
                                 : peerStore.getVolumePct();
-                dispatchVolumeChange(base + 7);
+                dispatchVolumeChange(base + 5);
+                triggerHaptic("tick");
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -246,7 +250,8 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                         (svc != null && SoundPipeService.isRunningStreaming())
                                 ? svc.getActiveVolumePct()
                                 : peerStore.getVolumePct();
-                dispatchVolumeChange(base - 7);
+                dispatchVolumeChange(base - 5);
+                triggerHaptic("tick");
                 return true;
             }
         }
@@ -330,6 +335,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             obj.put("peers", peerStore.loadPeers());
             obj.put("discovered", discoveryManager != null ? discoveryManager.snapshot() : new JSONArray());
             obj.put("battery_unrestricted", isBatteryUnrestricted());
+            obj.put("volume_key_priority", VolumeKeyAccessibilityService.isEnabled());
             obj.put("streaming", active);
             obj.put("connected", active && svc.isConnected());
             return obj.toString();
@@ -746,6 +752,18 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         @JavascriptInterface
         public void haptic(String style) {
             host.triggerHaptic(style);
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            host.runOnUiThread(
+                    () -> {
+                        try {
+                            host.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        } catch (Exception e) {
+                            host.pushToast("bad", "Accessibility settings unavailable");
+                        }
+                    });
         }
 
         @JavascriptInterface
