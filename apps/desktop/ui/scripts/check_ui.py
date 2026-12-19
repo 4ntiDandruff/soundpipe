@@ -1,10 +1,23 @@
 #!/usr/bin/env python3
 import pathlib
 import re
+import shutil
 import subprocess
 
 UI_DIR = pathlib.Path(__file__).resolve().parent.parent
-TAILWIND = pathlib.Path.home() / ".local/bin/tailwindcss"
+
+
+def find_tailwind_bin() -> pathlib.Path | None:
+    found = shutil.which("tailwindcss")
+    if found:
+        return pathlib.Path(found)
+    for cand in (
+        pathlib.Path.home() / ".local/bin/tailwindcss",
+        pathlib.Path.home() / ".local/bin/tailwindcss.exe",
+    ):
+        if cand.exists():
+            return cand
+    return None
 
 FORBIDDEN = [
     "outline-",
@@ -27,19 +40,23 @@ FORBIDDEN = [
 
 
 def check_tailwind() -> None:
-    cmd = [
-        str(TAILWIND),
-        "-i",
-        str(UI_DIR / "css/input.css"),
-        "-o",
-        str(UI_DIR / "css/app.css"),
-        "--minify",
-    ]
-    res = subprocess.run(cmd, check=False, cwd=str(UI_DIR), capture_output=True, text=True, timeout=30)
-    if res.returncode != 0:
-        raise SystemExit(f"tailwindcss failed: {res.stderr}")
+    tw = find_tailwind_bin()
     out_css = UI_DIR / "css/app.css"
-    if not out_css.exists() or out_css.stat().st_size < 1000:
+    if tw is not None:
+        cmd = [
+            str(tw),
+            "-i",
+            str(UI_DIR / "css/input.css"),
+            "-o",
+            str(out_css),
+            "--minify",
+        ]
+        res = subprocess.run(cmd, check=False, cwd=str(UI_DIR), capture_output=True, text=True, timeout=30)
+        if res.returncode != 0:
+            raise SystemExit(f"tailwindcss failed: {res.stderr}")
+    else:
+        print("[*] tailwindcss CLI not found in PATH; verifying precompiled css/app.css")
+    if not out_css.exists() or out_css.stat().st_size < 10_000:
         raise SystemExit("compiled css/app.css is missing or too small")
 
 
