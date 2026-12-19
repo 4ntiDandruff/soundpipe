@@ -1,8 +1,14 @@
 /target
 .superpowers/
+__pycache__/
+*.pyc
+*.idsig
 **/*.rs.bk
 *.swp
 .DS_Store
+.env
+.env.*
+!.env.example
 apps/desktop/src-tauri/gen/
 apps/android-sender/build/
 apps/android-sender/libs/

@@ -66,7 +66,10 @@ async fn test_spake2_pair_then_multi_sender_udp_audio() {
         let err = SenderControlClient::pair(ctrl_addr, wrong_pin, "Attacker")
             .await
             .unwrap_err();
-        assert!(matches!(err, DaemonError::Pairing(_) | DaemonError::Auth(_)));
+        assert!(matches!(
+            err,
+            DaemonError::Pairing(_) | DaemonError::Auth(_)
+        ));
     }
     let fifth = SenderControlClient::pair(ctrl_addr, wrong_pin, "Attacker")
         .await
@@ -145,8 +148,15 @@ async fn test_spake2_pair_then_multi_sender_udp_audio() {
             steady.extend_from_slice(&out);
         }
     }
-    assert!(rms(&steady) > 0.25, "expected combined multi-sender audio, rms={}", rms(&steady));
-    assert!(max_abs <= 0.945, "expected 0 clipping <= -0.5 dBFS, got {max_abs}");
+    assert!(
+        rms(&steady) > 0.25,
+        "expected combined multi-sender audio, rms={}",
+        rms(&steady)
+    );
+    assert!(
+        max_abs <= 0.945,
+        "expected 0 clipping <= -0.5 dBFS, got {max_abs}"
+    );
 
     let _ = c1_tx.send(true);
     let _ = c2_tx.send(true);
@@ -176,7 +186,11 @@ async fn test_udp_roaming_survives_source_port_change() {
     .await
     .unwrap();
 
-    let pin = state.start_pairing(Duration::from_secs(60)).await.pin.unwrap();
+    let pin = state
+        .start_pairing(Duration::from_secs(60))
+        .await
+        .pin
+        .unwrap();
     let peer = SenderControlClient::pair(ctrl_srv.local_addr(), &pin, "Roaming-Client")
         .await
         .unwrap();
@@ -201,12 +215,16 @@ async fn test_udp_roaming_survives_source_port_change() {
         .unwrap();
 
     for blk in 0..8 {
-        udp.send_pcm_frame(&gen_sine(1000.0, 0.5, blk)).await.unwrap();
+        udp.send_pcm_frame(&gen_sine(1000.0, 0.5, blk))
+            .await
+            .unwrap();
     }
     // Simulate Tailscale/NAT source port change mid-stream
     udp.rebind_ephemeral().await.unwrap();
     for blk in 8..20 {
-        udp.send_pcm_frame(&gen_sine(1000.0, 0.5, blk)).await.unwrap();
+        udp.send_pcm_frame(&gen_sine(1000.0, 0.5, blk))
+            .await
+            .unwrap();
     }
     tokio::time::sleep(Duration::from_millis(80)).await;
 
@@ -254,7 +272,11 @@ async fn test_tcp_timeout_cleans_ghost_sender_slot() {
     .await
     .unwrap();
 
-    let pin = state.start_pairing(Duration::from_secs(60)).await.pin.unwrap();
+    let pin = state
+        .start_pairing(Duration::from_secs(60))
+        .await
+        .pin
+        .unwrap();
     let peer = SenderControlClient::pair(ctrl_srv.local_addr(), &pin, "Sleepy-Laptop")
         .await
         .unwrap();
@@ -314,7 +336,11 @@ async fn test_revoke_peer_drops_active_session_immediately() {
     .await
     .unwrap();
 
-    let pin = state.start_pairing(Duration::from_secs(60)).await.pin.unwrap();
+    let pin = state
+        .start_pairing(Duration::from_secs(60))
+        .await
+        .pin
+        .unwrap();
     let peer = SenderControlClient::pair(ctrl_srv.local_addr(), &pin, "Revoked-Peer")
         .await
         .unwrap();
@@ -346,7 +372,9 @@ async fn test_revoke_peer_drops_active_session_immediately() {
         .await
         .unwrap();
     for blk in 0..8 {
-        udp.send_pcm_frame(&gen_sine(1000.0, 0.8, blk)).await.unwrap();
+        udp.send_pcm_frame(&gen_sine(1000.0, 0.8, blk))
+            .await
+            .unwrap();
     }
     tokio::time::sleep(Duration::from_millis(60)).await;
     let mut out = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
@@ -393,8 +421,14 @@ async fn test_udp_sender_refuses_seq_wraparound_nonce_reuse() {
     udp.set_seq_for_test(u32::MAX);
     // Sending seq == u32::MAX succeeds, next frame MUST fail instead of wrapping to nonce 0
     udp.send_pcm_frame(&gen_sine(1000.0, 0.2, 0)).await.unwrap();
-    let err = udp.send_pcm_frame(&gen_sine(1000.0, 0.2, 1)).await.unwrap_err();
-    assert!(matches!(err, DaemonError::Auth(_)), "expected rekey Auth error, got {err:?}");
+    let err = udp
+        .send_pcm_frame(&gen_sine(1000.0, 0.2, 1))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, DaemonError::Auth(_)),
+        "expected rekey Auth error, got {err:?}"
+    );
 }
 
 #[tokio::test]
@@ -425,7 +459,10 @@ async fn test_concurrent_pairing_enforces_single_use_pin_and_hides_test_tone_sen
         soundpipe_daemon::net_control::SenderControlClient::pair(addr, &pin, "dev-2"),
     );
     let successes = usize::from(r1.is_ok()) + usize::from(r2.is_ok());
-    assert_eq!(successes, 1, "single-use PIN must admit exactly one concurrent client");
+    assert_eq!(
+        successes, 1,
+        "single-use PIN must admit exactly one concurrent client"
+    );
 
     // Verify local Receiver TEST_ID (u32::MAX) never leaks into TelemetryTick.senders
     {

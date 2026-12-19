@@ -1,0 +1,288 @@
+use std::net::SocketAddr;
+use std::time::{Duration, Instant};
+
+use soundpipe_dsp::codec::AudioEncoder;
+use soundpipe_proto::config::PeerRecord;
+use soundpipe_proto::control::{read_frame, write_frame, ControlMsg};
+use soundpipe_proto::crypto::{
+    compute_auth_mac, derive_session_key, verify_auth_mac, SessionCipher,
+};
+use soundpipe_proto::ipc::{StreamDirection, TransportMode};
+use soundpipe_proto::packet::{MediaFlags, MediaHeader, CHANNELS, PROTOCOL_VERSION, SAMPLE_RATE};
+use soundpipe_proto::pairing::generate_random_bytes;
+use tokio::net::{TcpStream, UdpSocket};
+use tokio::sync::watch;
+
+use crate::pairing_client::{decode_fixed_32, now_ms};
+
+const PING_INTERVAL: Duration = Duration::from_secs(5);
+const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(15);
+
+pub(crate) struct OpenedSession {
+    sender_id: u32,
+    session_epoch: u32,
+    session_key: [u8; 32],
+    media_addr: SocketAddr,
+    control_cancel: watch::Sender<bool>,
+    control_task: tokio::task::JoinHandle<()>,
+}
+
+impl OpenedSession {
+    pub(crate) fn is_finished(&self) -> bool {
+        self.control_task.is_finished()
+    }
+
+    pub(crate) fn shutdown(self) {
+        let _ = self.control_cancel.send(true);
+        self.control_task.abort();
+    }
+}
+
+pub(crate) async fn open_control_session(
+    addr: SocketAddr,
+    peer: &PeerRecord,
+    mode: TransportMode,
+    jitter_ms: u16,
+    bitrate_kbps: u16,
+    mut ext_cancel: watch::Receiver<bool>,
+) -> Result<OpenedSession, String> {
+    let psk = peer
+        .decode_psk()
+        .map_err(|e| format!("Invalid stored peer key: {e}"))?;
+    let mut stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
+        .await
+        .map_err(|_| "Connect timeout".to_string())?
+        .map_err(|e| format!("TCP connect failed: {e}"))?;
+    let _ = stream.set_nodelay(true);
+
+    let client_nonce = generate_random_bytes::<32>();
+    write_frame(
+        &mut stream,
+        &ControlMsg::AuthHello {
+            peer_id: peer.peer_id.clone(),
+            client_nonce_hex: hex::encode(client_nonce),
+        },
+    )
+    .await
+    .map_err(|e| format!("AuthHello failed: {e}"))?;
+
+    let chal = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut stream))
+        .await
+        .map_err(|_| "Auth challenge timeout".to_string())?
+        .map_err(|e| format!("Auth challenge failed: {e}"))?;
+
+    let (server_nonce_hex, server_mac_hex) = match chal {
+        ControlMsg::AuthChallenge {
+            server_nonce_hex,
+            server_mac_hex,
+        } => (server_nonce_hex, server_mac_hex),
+        ControlMsg::Error { code, message } => return Err(format!("{code}: {message}")),
+        _ => return Err("Unexpected auth challenge".to_string()),
+    };
+
+    let server_nonce =
+        decode_fixed_32(&server_nonce_hex).ok_or_else(|| "Invalid server_nonce".to_string())?;
+    let server_mac =
+        decode_fixed_32(&server_mac_hex).ok_or_else(|| "Invalid server_mac".to_string())?;
+
+    if !verify_auth_mac(
+        &psk,
+        b"server",
+        &peer.peer_id,
+        &client_nonce,
+        &server_nonce,
+        &server_mac,
+    ) {
+        return Err("Receiver HMAC verification failed".to_string());
+    }
+
+    let client_mac = compute_auth_mac(&psk, b"client", &peer.peer_id, &client_nonce, &server_nonce);
+    write_frame(
+        &mut stream,
+        &ControlMsg::AuthVerify {
+            client_mac_hex: hex::encode(client_mac),
+        },
+    )
+    .await
+    .map_err(|e| format!("AuthVerify failed: {e}"))?;
+
+    let frame_ms = match mode {
+        TransportMode::LanPcm => 5,
+        TransportMode::WanOpus => 10,
+    };
+    write_frame(
+        &mut stream,
+        &ControlMsg::StreamOpen {
+            direction: StreamDirection::Playback,
+            mode,
+            sample_rate: SAMPLE_RATE,
+            channels: CHANNELS,
+            frame_ms,
+            target_jitter_ms: jitter_ms,
+            bitrate_kbps,
+        },
+    )
+    .await
+    .map_err(|e| format!("StreamOpen failed: {e}"))?;
+
+    let ready = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut stream))
+        .await
+        .map_err(|_| "StreamReady timeout".to_string())?
+        .map_err(|e| format!("StreamReady failed: {e}"))?;
+
+    let (sender_id, session_epoch, udp_port) = match ready {
+        ControlMsg::StreamReady {
+            sender_id,
+            session_epoch,
+            udp_port,
+        } => (sender_id, session_epoch, udp_port),
+        ControlMsg::Error { code, message } => return Err(format!("{code}: {message}")),
+        _ => return Err("Expected StreamReady".to_string()),
+    };
+
+    let session_key = derive_session_key(&psk, &client_nonce, &server_nonce);
+    let media_addr = SocketAddr::new(addr.ip(), udp_port);
+
+    let (control_cancel, mut cancel_rx) = watch::channel(false);
+    let control_task = tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(PING_INTERVAL);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut last_seen = Instant::now();
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        break;
+                    }
+                }
+                _ = ext_cancel.changed() => {
+                    if *ext_cancel.borrow() {
+                        break;
+                    }
+                }
+                _ = ticker.tick() => {
+                    if last_seen.elapsed() >= KEEPALIVE_TIMEOUT {
+                        break;
+                    }
+                    if write_frame(&mut stream, &ControlMsg::Ping { ts_ms: now_ms() }).await.is_err() {
+                        break;
+                    }
+                }
+                msg = read_frame(&mut stream) => {
+                    match msg {
+                        Ok(ControlMsg::Ping { ts_ms }) => {
+                            last_seen = Instant::now();
+                            if write_frame(&mut stream, &ControlMsg::Pong { ts_ms }).await.is_err() {
+                                break;
+                            }
+                        }
+                        Ok(_) => {
+                            last_seen = Instant::now();
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }
+        }
+    });
+
+    Ok(OpenedSession {
+        sender_id,
+        session_epoch,
+        session_key,
+        media_addr,
+        control_cancel,
+        control_task,
+    })
+}
+
+pub(crate) struct UdpPusher {
+    socket: UdpSocket,
+    target_addr: SocketAddr,
+    sender_id: u32,
+    session_epoch: u32,
+    mode: TransportMode,
+    cipher: SessionCipher,
+    encoder: AudioEncoder,
+    seq: u32,
+    seq_exhausted: bool,
+    timestamp_samples: u64,
+    encoded_buf: Vec<u8>,
+    packet_buf: Vec<u8>,
+}
+
+impl UdpPusher {
+    pub(crate) async fn new(
+        sess: &OpenedSession,
+        mode: TransportMode,
+        bitrate_kbps: u32,
+    ) -> Result<Self, String> {
+        let bind_addr = if sess.media_addr.is_ipv6() {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        };
+        let socket = UdpSocket::bind(bind_addr)
+            .await
+            .map_err(|e| format!("UDP bind failed: {e}"))?;
+        let cipher = SessionCipher::new(sess.session_key);
+        let encoder = AudioEncoder::new(mode, bitrate_kbps)
+            .map_err(|e| format!("Encoder init failed: {e}"))?;
+        Ok(Self {
+            socket,
+            target_addr: sess.media_addr,
+            sender_id: sess.sender_id,
+            session_epoch: sess.session_epoch,
+            mode,
+            cipher,
+            encoder,
+            seq: 0,
+            seq_exhausted: false,
+            timestamp_samples: 0,
+            encoded_buf: Vec::with_capacity(1200),
+            packet_buf: Vec::with_capacity(1280),
+        })
+    }
+
+    pub(crate) async fn send_frame(&mut self, pcm_f32: &[f32]) -> Result<(), String> {
+        if self.seq_exhausted {
+            return Err("Session sequence exhausted; reconnecting".to_string());
+        }
+        let frames = pcm_f32.len() / 2;
+        if frames == 0 {
+            return Ok(());
+        }
+        self.encoder
+            .encode(pcm_f32, &mut self.encoded_buf)
+            .map_err(|e| format!("Audio encode failed: {e}"))?;
+
+        let flags = match self.mode {
+            TransportMode::LanPcm => MediaFlags(0),
+            TransportMode::WanOpus => MediaFlags(MediaFlags::CODEC_OPUS | MediaFlags::FEC_ENABLED),
+        };
+        let hdr = MediaHeader {
+            version: PROTOCOL_VERSION,
+            flags,
+            sender_id: self.sender_id,
+            session_epoch: self.session_epoch,
+            seq: self.seq,
+            timestamp_samples: self.timestamp_samples,
+        };
+        self.cipher
+            .seal_media(&hdr, &self.encoded_buf, &mut self.packet_buf)
+            .map_err(|e| format!("Cipher seal failed: {e}"))?;
+        self.socket
+            .send_to(&self.packet_buf, self.target_addr)
+            .await
+            .map_err(|e| format!("UDP send failed: {e}"))?;
+
+        if let Some(next_seq) = self.seq.checked_add(1) {
+            self.seq = next_seq;
+        } else {
+            self.seq_exhausted = true;
+        }
+        self.timestamp_samples = self.timestamp_samples.wrapping_add(frames as u64);
+        Ok(())
+    }
+}

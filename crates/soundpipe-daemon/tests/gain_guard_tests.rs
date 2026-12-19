@@ -154,10 +154,9 @@ fn test_receiver_gain_guard_follows_dead_knob_to_bluez_sink() {
     assert_eq!(info.resolved_sink, "bluez_output.00_11_22_33_44_55.1");
     assert_eq!(info.volume_pct, 28);
     assert!(
-        info.alerts.iter().any(|a| matches!(
-            a,
-            GainGuardAlert::OutputVolumeLow { volume_pct: 28, .. }
-        )),
+        info.alerts
+            .iter()
+            .any(|a| matches!(a, GainGuardAlert::OutputVolumeLow { volume_pct: 28, .. })),
         "expected OutputVolumeLow(28%), got {:?}",
         info.alerts
     );
@@ -190,7 +189,9 @@ width=1200
     let updated = std::fs::read_to_string(&cfg_path).unwrap();
     assert!(updated.contains("processAllOutputs=false"));
     assert!(updated.contains("processAllInputs=true"));
-    assert!(updated.contains("[StreamInputs]\nblocklist=alsa_input.usb-mic\nusedPresets=CleanVoice\n"));
+    assert!(
+        updated.contains("[StreamInputs]\nblocklist=alsa_input.usb-mic\nusedPresets=CleanVoice\n")
+    );
     assert!(updated.contains("[Window]\nwidth=1200\n"));
 }
 
@@ -234,7 +235,10 @@ fn test_sender_disconnect_restores_previous_default_sink() {
     );
     assert_eq!(
         *mock.history.lock().unwrap(),
-        vec!["soundpipe_out".to_string(), "alsa_output.pci-analog".to_string()]
+        vec![
+            "soundpipe_out".to_string(),
+            "alsa_output.pci-analog".to_string()
+        ]
     );
 }
 
@@ -246,10 +250,8 @@ fn test_extract_bt_mac_colons_and_device_profile_codec() {
         Some("AA_BB_CC_DD_EE_FF")
     );
     assert_eq!(
-        soundpipe_daemon::bluez_guard::extract_bt_mac_from_sink(
-            "bluez_output.00_11_22_33_44_55.1"
-        )
-        .as_deref(),
+        soundpipe_daemon::bluez_guard::extract_bt_mac_from_sink("bluez_output.00_11_22_33_44_55.1")
+            .as_deref(),
         Some("00_11_22_33_44_55")
     );
 
@@ -309,5 +311,8 @@ fn test_ensure_easyeffects_bypassed_is_idempotent_without_duplicate_backups() {
     assert!(second.is_none());
 
     let bak_count = std::fs::read_dir(&backup_dir).unwrap().count();
-    assert_eq!(bak_count, 1, "expected exactly 1 backup file, not duplicate spam");
+    assert_eq!(
+        bak_count, 1,
+        "expected exactly 1 backup file, not duplicate spam"
+    );
 }

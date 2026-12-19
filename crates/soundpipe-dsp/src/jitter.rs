@@ -44,8 +44,8 @@ impl JitterBuffer {
     pub fn new(sample_rate: u32, target_ms: u32, max_ms: u32) -> Self {
         let sr = sample_rate.max(8_000);
         let target_frames = ((sr as usize * target_ms.max(5) as usize) / 1000).max(240);
-        let max_frames = ((sr as usize * max_ms.max(target_ms + 20) as usize) / 1000)
-            .max(target_frames * 2);
+        let max_frames =
+            ((sr as usize * max_ms.max(target_ms + 20) as usize) / 1000).max(target_frames * 2);
 
         Self {
             sample_rate: sr,
@@ -87,7 +87,9 @@ impl JitterBuffer {
         self.received_packets = self.received_packets.saturating_add(1);
 
         let frames: Vec<(f32, f32)> = pcm_f32
-            .as_chunks::<2>().0.iter()
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| {
                 (
                     if c[0].is_finite() { c[0] } else { 0.0 },

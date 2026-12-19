@@ -107,9 +107,9 @@ impl IpcClient {
         for attempt in 0..2 {
             let reused = guard.is_some();
             if guard.is_none() {
-                let stream = UnixStream::connect(&self.socket_path).await.map_err(|e| {
-                    format!("connect to '{}': {e}", self.socket_path.display())
-                })?;
+                let stream = UnixStream::connect(&self.socket_path)
+                    .await
+                    .map_err(|e| format!("connect to '{}': {e}", self.socket_path.display()))?;
                 let (rd, wr) = stream.into_split();
                 *guard = Some(IpcConn {
                     reader: BufReader::new(rd),

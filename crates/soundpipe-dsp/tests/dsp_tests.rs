@@ -22,15 +22,16 @@ fn gen_sine_stereo(freq_hz: f32, amp: f32, start_frame: usize, frames: usize) ->
 }
 
 fn rms_dbfs(interleaved: &[f32]) -> f32 {
-    let sum_sq: f64 = interleaved.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+    let sum_sq: f64 = interleaved
+        .iter()
+        .map(|&x| f64::from(x) * f64::from(x))
+        .sum();
     let rms = (sum_sq / interleaved.len().max(1) as f64).sqrt() as f32;
     linear_to_dbfs(rms)
 }
 
 fn peak_abs(interleaved: &[f32]) -> f32 {
-    interleaved
-        .iter()
-        .fold(0.0f32, |acc, &x| acc.max(x.abs()))
+    interleaved.iter().fold(0.0f32, |acc, &x| acc.max(x.abs()))
 }
 
 #[test]
@@ -89,7 +90,10 @@ fn test_two_fullscale_senders_sum_zero_clipping() {
         max_abs > 0.85,
         "limiter over-attenuated hot signal: max_abs={max_abs:.4}"
     );
-    assert!(max_gr < -4.0, "expected active limiting GR, got {max_gr:.2}");
+    assert!(
+        max_gr < -4.0,
+        "expected active limiting GR, got {max_gr:.2}"
+    );
 }
 
 #[test]
@@ -151,7 +155,10 @@ fn test_jitter_buffer_reorders_and_conceals_loss() {
         combined.extend_from_slice(&blk);
     }
 
-    assert!(last_stats.lost_packets >= 1, "expected missing seq 3 counted");
+    assert!(
+        last_stats.lost_packets >= 1,
+        "expected missing seq 3 counted"
+    );
     // Check no harsh discontinuity spikes > 0.25 between consecutive samples on left channel
     let mut max_step = 0.0f32;
     for i in 1..(combined.len() / 2) {
@@ -173,7 +180,12 @@ fn test_drift_resampler_tracks_50ppm_without_overflow() {
 
     // Prime buffer near target (3 blocks = 15 ms)
     for seq in 0..3u32 {
-        let s = gen_sine_stereo(1000.0, 0.25, seq as usize * LAN_PCM_FRAME_SAMPLES, LAN_PCM_FRAME_SAMPLES);
+        let s = gen_sine_stereo(
+            1000.0,
+            0.25,
+            seq as usize * LAN_PCM_FRAME_SAMPLES,
+            LAN_PCM_FRAME_SAMPLES,
+        );
         jb.push(seq, &s);
     }
 
@@ -258,27 +270,64 @@ fn test_pcm_and_opus_codec_roundtrip_and_plc() {
 #[test]
 fn test_generate_test_tone_left_right_stereo_clean() {
     let blocks = soundpipe_dsp::test_tone::generate_test_tone_blocks(SR, LAN_PCM_FRAME_SAMPLES);
-    assert!(blocks.len() >= 300, "expected >= 1.5s of 5ms blocks, got {}", blocks.len());
+    assert!(
+        blocks.len() >= 300,
+        "expected >= 1.5s of 5ms blocks, got {}",
+        blocks.len()
+    );
 
     // Phase 1 (first 30%): Left active, Right silent
     let left_blk = &blocks[30];
-    let l1_peak = left_blk.iter().step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
-    let r1_peak = left_blk.iter().skip(1).step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
-    assert!(l1_peak > 0.20 && l1_peak < 0.27, "expected -12 dBFS left peak, got {l1_peak}");
-    assert!(r1_peak < 1e-6, "expected right silent during left phase, got {r1_peak}");
+    let l1_peak = left_blk
+        .iter()
+        .step_by(2)
+        .fold(0.0f32, |a, &x| a.max(x.abs()));
+    let r1_peak = left_blk
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .fold(0.0f32, |a, &x| a.max(x.abs()));
+    assert!(
+        l1_peak > 0.20 && l1_peak < 0.27,
+        "expected -12 dBFS left peak, got {l1_peak}"
+    );
+    assert!(
+        r1_peak < 1e-6,
+        "expected right silent during left phase, got {r1_peak}"
+    );
 
     // Phase 2 (middle): Right active, Left silent
     let mid_idx = blocks.len() / 2;
     let right_blk = &blocks[mid_idx];
-    let l2_peak = right_blk.iter().step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
-    let r2_peak = right_blk.iter().skip(1).step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
-    assert!(l2_peak < 1e-6, "expected left silent during right phase, got {l2_peak}");
-    assert!(r2_peak > 0.20 && r2_peak < 0.27, "expected -12 dBFS right peak, got {r2_peak}");
+    let l2_peak = right_blk
+        .iter()
+        .step_by(2)
+        .fold(0.0f32, |a, &x| a.max(x.abs()));
+    let r2_peak = right_blk
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .fold(0.0f32, |a, &x| a.max(x.abs()));
+    assert!(
+        l2_peak < 1e-6,
+        "expected left silent during right phase, got {l2_peak}"
+    );
+    assert!(
+        r2_peak > 0.20 && r2_peak < 0.27,
+        "expected -12 dBFS right peak, got {r2_peak}"
+    );
 
     // Phase 3 (final segment): Both channels active, zero clips
     let st_blk = &blocks[blocks.len() - 40];
-    let l3_peak = st_blk.iter().step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
-    let r3_peak = st_blk.iter().skip(1).step_by(2).fold(0.0f32, |a, &x| a.max(x.abs()));
+    let l3_peak = st_blk
+        .iter()
+        .step_by(2)
+        .fold(0.0f32, |a, &x| a.max(x.abs()));
+    let r3_peak = st_blk
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .fold(0.0f32, |a, &x| a.max(x.abs()));
     assert!(l3_peak > 0.20 && r3_peak > 0.20);
     for blk in &blocks {
         assert_eq!(blk.len(), LAN_PCM_FRAME_SAMPLES * 2);
@@ -301,7 +350,10 @@ fn test_mixer_mute_unmute_declick_ramp_has_no_step_pop() {
         mixer.mix_block(&mut out);
     }
     let last_before_mute = out[out.len() - 2];
-    assert!(last_before_mute > 0.7, "expected steady signal before mute, got {last_before_mute}");
+    assert!(
+        last_before_mute > 0.7,
+        "expected steady signal before mute, got {last_before_mute}"
+    );
 
     // Mute must ramp smoothly over 5ms across limiter lookahead (no sudden 0.8 -> 0.0 pop)
     mixer.set_mute(1, true);
@@ -348,6 +400,13 @@ fn test_jitter_buffer_recovers_from_large_packet_gap_without_jamming() {
         }
     }
     let stats = jb.stats();
-    assert!(stats.lost_packets >= 55, "must count skipped burst loss: {:?}", stats);
-    assert!(max_after > 0.25, "must resume audible playback promptly after burst gap, max={max_after}");
+    assert!(
+        stats.lost_packets >= 55,
+        "must count skipped burst loss: {:?}",
+        stats
+    );
+    assert!(
+        max_after > 0.25,
+        "must resume audible playback promptly after burst gap, max={max_after}"
+    );
 }

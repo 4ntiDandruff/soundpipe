@@ -255,10 +255,7 @@ fn build_request(args: &[String]) -> Result<IpcRequest, String> {
             Ok(IpcRequest::RevokePeer { peer_id })
         }
         "undo-revoke" => {
-            let peer_id = args
-                .get(1)
-                .cloned()
-                .ok_or("usage: undo-revoke <peer-id>")?;
+            let peer_id = args.get(1).cloned().ok_or("usage: undo-revoke <peer-id>")?;
             Ok(IpcRequest::UndoRevokePeer { peer_id })
         }
         "sinks" => Ok(IpcRequest::ListSinks),
@@ -296,7 +293,12 @@ fn print_human(cmd: &str, resp: &IpcResponse) {
                     for p in &st.peers {
                         println!(
                             "{}  {}  {}:{}  mode={:?}  trim={}%",
-                            p.peer_id, p.name, p.last_addr, p.control_port, p.preferred_mode, p.trim_pct
+                            p.peer_id,
+                            p.name,
+                            p.last_addr,
+                            p.control_port,
+                            p.preferred_mode,
+                            p.trim_pct
                         );
                     }
                 }
@@ -337,7 +339,10 @@ fn print_human(cmd: &str, resp: &IpcResponse) {
             expires_in_secs,
         } => println!("[+] Pairing PIN: {pin} (expires in {expires_in_secs}s)"),
         IpcResponse::Paired { peer } => {
-            println!("[+] Paired: {} ({}) at {}:{}", peer.name, peer.peer_id, peer.last_addr, peer.control_port);
+            println!(
+                "[+] Paired: {} ({}) at {}:{}",
+                peer.name, peer.peer_id, peer.last_addr, peer.control_port
+            );
         }
         IpcResponse::Sinks { sinks } => {
             for s in sinks {

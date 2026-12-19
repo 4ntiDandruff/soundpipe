@@ -103,7 +103,12 @@ fn test_spake2_pairing_valid_and_wrong_pin() {
 
     let transcript = [cli_msg.as_slice(), srv_msg.as_slice()].concat();
     let srv_tag = compute_key_confirmation(&srv_key, b"server", &transcript);
-    assert!(verify_key_confirmation(&cli_key, b"server", &transcript, &srv_tag));
+    assert!(verify_key_confirmation(
+        &cli_key,
+        b"server",
+        &transcript,
+        &srv_tag
+    ));
 
     // 1-digit mismatch must fail key confirmation
     let (srv2, srv_msg2) = Spake2Session::start_server("482913");
@@ -187,8 +192,24 @@ fn test_peers_atomic_save_sets_0600() {
 #[test]
 fn test_telemetry_default_is_silent_minus_120db() {
     let t = soundpipe_proto::ipc::TelemetryTick::default();
-    assert!(t.mixer_rms_l_db <= -100.0, "idle rms_l must be silent, got {}", t.mixer_rms_l_db);
-    assert!(t.mixer_rms_r_db <= -100.0, "idle rms_r must be silent, got {}", t.mixer_rms_r_db);
-    assert!(t.mixer_peak_l_db <= -100.0, "idle peak_l must be silent, got {}", t.mixer_peak_l_db);
-    assert!(t.mixer_peak_r_db <= -100.0, "idle peak_r must be silent, got {}", t.mixer_peak_r_db);
+    assert!(
+        t.mixer_rms_l_db <= -100.0,
+        "idle rms_l must be silent, got {}",
+        t.mixer_rms_l_db
+    );
+    assert!(
+        t.mixer_rms_r_db <= -100.0,
+        "idle rms_r must be silent, got {}",
+        t.mixer_rms_r_db
+    );
+    assert!(
+        t.mixer_peak_l_db <= -100.0,
+        "idle peak_l must be silent, got {}",
+        t.mixer_peak_l_db
+    );
+    assert!(
+        t.mixer_peak_r_db <= -100.0,
+        "idle peak_r must be silent, got {}",
+        t.mixer_peak_r_db
+    );
 }

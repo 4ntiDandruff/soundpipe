@@ -18,7 +18,11 @@ type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, O
 pub fn extract_bt_mac_from_sink(sink_name: &str) -> Option<String> {
     let rest = sink_name.strip_prefix("bluez_output.")?;
     let mac = rest.split('.').next()?;
-    if mac.len() == 17 && mac.chars().all(|c| c.is_ascii_hexdigit() || c == '_' || c == ':') {
+    if mac.len() == 17
+        && mac
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c == '_' || c == ':')
+    {
         Some(mac.replace(':', "_").to_ascii_uppercase())
     } else {
         None

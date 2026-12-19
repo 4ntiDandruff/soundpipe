@@ -35,7 +35,7 @@ def check_tailwind() -> None:
         str(UI_DIR / "css/app.css"),
         "--minify",
     ]
-    res = subprocess.run(cmd, cwd=str(UI_DIR), capture_output=True, text=True, timeout=30)
+    res = subprocess.run(cmd, check=False, cwd=str(UI_DIR), capture_output=True, text=True, timeout=30)
     if res.returncode != 0:
         raise SystemExit(f"tailwindcss failed: {res.stderr}")
     out_css = UI_DIR / "css/app.css"
@@ -50,10 +50,10 @@ def check_vendor_alpine() -> None:
 
 
 def extract_i18n_keys(text: str, lang: str) -> set[str]:
-    m = re.search(rf"\b{lang}:\s*\{{(.*?)\n  \}}", text, re.S)
+    m = re.search(rf"\b{lang}:\s*\{{(.*?)\n  \}}", text, re.DOTALL)
     if not m:
         raise SystemExit(f"missing {lang} dictionary in i18n.js")
-    return set(re.findall(r"^\s+([a-z0-9_]+):", m.group(1), re.M))
+    return set(re.findall(r"^\s+([a-z0-9_]+):", m.group(1), re.MULTILINE))
 
 
 def check_i18n() -> None:
@@ -91,7 +91,7 @@ def check_anti_slop() -> None:
     violations = []
     for path in targets:
         txt = path.read_text(encoding="utf-8")
-        if re.search(r" border-(?!radius)", txt):
+        if re.search(r"\bborder-(?!radius)", txt):
             violations.append(f"{path.name}: forbidden border-* utility/property")
         for pat in FORBIDDEN:
             if pat in txt:

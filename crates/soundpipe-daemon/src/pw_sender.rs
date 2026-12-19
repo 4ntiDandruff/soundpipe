@@ -235,7 +235,9 @@ impl PwSenderHandle {
             Err(_) => {
                 let _ = quit_tx.send(());
                 let _ = thread.join();
-                return Err(AudioError::PipeWire("PipeWire sender startup timeout".into()));
+                return Err(AudioError::PipeWire(
+                    "PipeWire sender startup timeout".into(),
+                ));
             }
         }
 

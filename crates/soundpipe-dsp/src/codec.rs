@@ -114,8 +114,7 @@ impl AudioEncoder {
                 unsafe {
                     let r1 = opus_encoder_ctl(enc.0, OPUS_SET_BITRATE_REQUEST, bitrate);
                     let r2 = opus_encoder_ctl(enc.0, OPUS_SET_INBAND_FEC_REQUEST, 1 as c_int);
-                    let r3 =
-                        opus_encoder_ctl(enc.0, OPUS_SET_PACKET_LOSS_PERC_REQUEST, 5 as c_int);
+                    let r3 = opus_encoder_ctl(enc.0, OPUS_SET_PACKET_LOSS_PERC_REQUEST, 5 as c_int);
                     let r4 = opus_encoder_ctl(enc.0, OPUS_SET_COMPLEXITY_REQUEST, 8 as c_int);
                     let r5 = opus_encoder_ctl(enc.0, OPUS_SET_SIGNAL_REQUEST, OPUS_SIGNAL_MUSIC);
                     for rc in [r1, r2, r3, r4, r5] {

@@ -240,7 +240,11 @@ impl DaemonState {
             return t;
         }
 
-        let mix = self.mixer.lock().expect("mixer lock poisoned").latest_telemetry();
+        let mix = self
+            .mixer
+            .lock()
+            .expect("mixer lock poisoned")
+            .latest_telemetry();
         let mut senders = Vec::with_capacity(mix.senders.len());
         let mut max_jitter = 0.0f32;
         let mut max_fill = 0.0f32;

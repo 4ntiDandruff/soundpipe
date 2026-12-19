@@ -223,7 +223,9 @@ impl UdpMediaSender {
 
     pub async fn send_pcm_frame(&mut self, pcm_f32: &[f32]) -> Result<(), DaemonError> {
         if self.seq_exhausted {
-            return Err(DaemonError::Auth("session sequence counter exhausted; rekey required".into()));
+            return Err(DaemonError::Auth(
+                "session sequence counter exhausted; rekey required".into(),
+            ));
         }
         let frames = pcm_f32.len() / 2;
         if frames == 0 {
@@ -260,13 +262,13 @@ impl UdpMediaSender {
 
     pub async fn send_silence_keepalive(&mut self) -> Result<(), DaemonError> {
         if self.seq_exhausted {
-            return Err(DaemonError::Auth("session sequence counter exhausted; rekey required".into()));
+            return Err(DaemonError::Auth(
+                "session sequence counter exhausted; rekey required".into(),
+            ));
         }
         let flags = match self.mode {
             TransportMode::LanPcm => MediaFlags(MediaFlags::SILENCE_DTX),
-            TransportMode::WanOpus => {
-                MediaFlags(MediaFlags::CODEC_OPUS | MediaFlags::SILENCE_DTX)
-            }
+            TransportMode::WanOpus => MediaFlags(MediaFlags::CODEC_OPUS | MediaFlags::SILENCE_DTX),
         };
         let hdr = MediaHeader {
             version: PROTOCOL_VERSION,

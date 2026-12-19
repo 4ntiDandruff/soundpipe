@@ -72,15 +72,14 @@ async fn main() {
     runtime.start_discovery().await;
 
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
-    let ipc = match IpcServerHandle::bind(args.socket_path.clone(), runtime.clone(), shutdown_tx)
-        .await
-    {
-        Ok(h) => h,
-        Err(e) => {
-            eprintln!("soundpiped: failed to bind IPC socket: {e}");
-            std::process::exit(1);
-        }
-    };
+    let ipc =
+        match IpcServerHandle::bind(args.socket_path.clone(), runtime.clone(), shutdown_tx).await {
+            Ok(h) => h,
+            Err(e) => {
+                eprintln!("soundpiped: failed to bind IPC socket: {e}");
+                std::process::exit(1);
+            }
+        };
 
     // Zero-touch boot resume: retry up to 12x while PipeWire/WirePlumber finishes cold-boot init
     let boot_rt = runtime.clone();

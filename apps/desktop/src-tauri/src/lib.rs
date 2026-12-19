@@ -33,13 +33,9 @@ async fn ipc_call(
         Ok(resp) => Ok(resp),
         Err(first_err) => {
             let daemon_bin = resolve_daemon_binary();
-            if ensure_daemon_running(
-                state.ipc.socket_path(),
-                &daemon_bin,
-                Duration::from_secs(3),
-            )
-            .await
-            .is_ok()
+            if ensure_daemon_running(state.ipc.socket_path(), &daemon_bin, Duration::from_secs(3))
+                .await
+                .is_ok()
             {
                 state.ipc.call(&req).await
             } else {
@@ -121,7 +117,11 @@ pub fn run() {
             ipc,
             telemetry_active_tx: telemetry_active_tx.clone(),
         })
-        .invoke_handler(tauri::generate_handler![ipc_call, set_telemetry_active, open_developer_url])
+        .invoke_handler(tauri::generate_handler![
+            ipc_call,
+            set_telemetry_active,
+            open_developer_url
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             let sock = socket_path.clone();

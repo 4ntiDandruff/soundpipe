@@ -1,9 +1,9 @@
 use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex as StdMutex;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 
 use soundpipe_dsp::meter::LevelMeter;
@@ -265,7 +265,9 @@ impl DaemonRuntime {
                 Err(e) => err_resp("pw_dump_failed", &e.to_string()),
             },
             IpcRequest::SwitchBtSbcXq { device_name } => {
-                match tokio::task::spawn_blocking(move || switch_bt_profile_sbc_xq(&device_name)).await {
+                match tokio::task::spawn_blocking(move || switch_bt_profile_sbc_xq(&device_name))
+                    .await
+                {
                     Ok(Ok(true)) => {
                         self.refresh_gain_guard().await;
                         IpcResponse::Ok {
@@ -646,7 +648,13 @@ impl DaemonRuntime {
             guard.sender_telemetry.connected = false;
         });
 
-        *self.sender.lock().await = Some(LiveSender { cancel_tx, frame_samples, test_overlay, test_notify, task });
+        *self.sender.lock().await = Some(LiveSender {
+            cancel_tx,
+            frame_samples,
+            test_overlay,
+            test_notify,
+            task,
+        });
         self.refresh_gain_guard().await;
         IpcResponse::State(Box::new(self.state.snapshot().await))
     }
@@ -662,7 +670,6 @@ impl DaemonRuntime {
             ..TelemetryTick::default()
         };
     }
-
 
     async fn play_test_tone(&self) -> IpcResponse {
         let (role, receiver_running, output_sink) = {
@@ -851,7 +858,9 @@ impl DaemonRuntime {
                     if let Ok(dump) = run_pw_dump() {
                         if let Some(id) = find_node_id_by_name(&dump, SENDER_NODE_NAME) {
                             let id_s = id.to_string();
-                            let _ = Command::new("wpctl").args(["set-mute", &id_s, "0"]).status();
+                            let _ = Command::new("wpctl")
+                                .args(["set-mute", &id_s, "0"])
+                                .status();
                             let _ = Command::new("wpctl")
                                 .args(["set-volume", &id_s, "1.0"])
                                 .status();

@@ -30,7 +30,10 @@ async fn test_ipc_socket_permissions_0600_and_get_state() {
     let (rd, mut wr) = stream.into_split();
     let mut reader = BufReader::new(rd);
 
-    let req_line = format!("{}\n", serde_json::to_string(&IpcRequest::GetState).unwrap());
+    let req_line = format!(
+        "{}\n",
+        serde_json::to_string(&IpcRequest::GetState).unwrap()
+    );
     wr.write_all(req_line.as_bytes()).await.unwrap();
     let mut line = String::new();
     reader.read_line(&mut line).await.unwrap();
@@ -175,7 +178,10 @@ async fn test_set_mode_preserves_active_sender_and_receiver() {
         .await;
     match resp2 {
         IpcResponse::State(st) => {
-            assert!(st.receiver_running, "active receiver must not be stopped by SetMode");
+            assert!(
+                st.receiver_running,
+                "active receiver must not be stopped by SetMode"
+            );
             assert_eq!(st.role, DaemonRole::Receiver);
         }
         other => panic!("expected State response, got {other:?}"),
@@ -222,7 +228,10 @@ async fn test_disconnect_clears_peer_auto_connect() {
     assert!(matches!(resp, IpcResponse::Ok { .. }));
 
     let g = state.inner.read().await;
-    assert!(!g.peers[0].auto_connect, "explicit Disconnect must clear auto_connect");
+    assert!(
+        !g.peers[0].auto_connect,
+        "explicit Disconnect must clear auto_connect"
+    );
 }
 
 #[tokio::test]
@@ -240,7 +249,9 @@ async fn test_connect_unknown_peer_and_self_loop_receiver_preserve_state() {
             target_sink: Some("soundpipe_out".into()),
         })
         .await;
-    assert!(matches!(resp, soundpipe_proto::ipc::IpcResponse::Error { ref code, .. } if code == "self_loop_blocked"));
+    assert!(
+        matches!(resp, soundpipe_proto::ipc::IpcResponse::Error { ref code, .. } if code == "self_loop_blocked")
+    );
     {
         let g = state.inner.read().await;
         assert_ne!(g.config.output_sink.as_deref(), Some("soundpipe_out"));
@@ -255,14 +266,17 @@ async fn test_connect_unknown_peer_and_self_loop_receiver_preserve_state() {
             jitter_ms: None,
         })
         .await;
-    assert!(matches!(resp2, soundpipe_proto::ipc::IpcResponse::Error { ref code, .. } if code == "peer_not_found"));
+    assert!(
+        matches!(resp2, soundpipe_proto::ipc::IpcResponse::Error { ref code, .. } if code == "peer_not_found")
+    );
 
     // Oversized IPC line must return line_too_large and close connection cleanly (no spurious invalid_json)
     let sock = dir.join("audit.sock");
     let (sd_tx, _) = tokio::sync::watch::channel(false);
-    let ipc = soundpipe_daemon::ipc_server::IpcServerHandle::bind(sock.clone(), runtime.clone(), sd_tx)
-        .await
-        .unwrap();
+    let ipc =
+        soundpipe_daemon::ipc_server::IpcServerHandle::bind(sock.clone(), runtime.clone(), sd_tx)
+            .await
+            .unwrap();
     let mut stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
     let huge = format!("{}\n", "A".repeat(70_000));
     tokio::io::AsyncWriteExt::write_all(&mut stream, huge.as_bytes())
@@ -278,7 +292,10 @@ async fn test_connect_unknown_peer_and_self_loop_receiver_preserve_state() {
     let n2 = tokio::io::AsyncBufReadExt::read_line(&mut reader, &mut line2)
         .await
         .unwrap();
-    assert_eq!(n2, 0, "server must close connection after oversized frame, got: {line2}");
+    assert_eq!(
+        n2, 0,
+        "server must close connection after oversized frame, got: {line2}"
+    );
 
     ipc.shutdown();
     let _ = std::fs::remove_dir_all(&dir);

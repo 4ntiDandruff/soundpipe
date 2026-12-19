@@ -36,8 +36,7 @@ async fn test_cli_status_json_output() {
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
-    let parsed: IpcResponse =
-        serde_json::from_slice(&out.stdout).expect("valid IpcResponse JSON");
+    let parsed: IpcResponse = serde_json::from_slice(&out.stdout).expect("valid IpcResponse JSON");
     assert!(matches!(parsed, IpcResponse::State(_)));
 
     srv.shutdown();

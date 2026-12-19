@@ -142,7 +142,6 @@ pub struct TelemetryTick {
     pub alerts: Vec<GainGuardAlert>,
 }
 
-
 impl Default for TelemetryTick {
     fn default() -> Self {
         Self {

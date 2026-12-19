@@ -7,7 +7,6 @@ pub struct LevelSnapshot {
     pub clipped_samples: u64,
 }
 
-
 impl Default for LevelSnapshot {
     fn default() -> Self {
         Self {
