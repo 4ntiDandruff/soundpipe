@@ -20,7 +20,7 @@ window.soundpipeApp = function soundpipeApp() {
     lang: "en",
     sourceMode: "media",
     transportMode: "lan_pcm",
-    lanBufferMs: 25,
+    lanBufferMs: 35,
     wanBufferMs: 40,
     wanBitrateKbps: 160,
     volumePct: 100,

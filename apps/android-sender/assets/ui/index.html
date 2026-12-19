@@ -337,7 +337,7 @@
         </button>
         <div>
           <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('lan_buffer')"></span><span class="font-mono text-fg" x-text="lanBufferMs + ' ms'"></span></div>
-          <input type="range" min="15" max="45" step="5" class="sp-slider" x-model.number="lanBufferMs" @change="syncPrefs()">
+          <input type="range" min="20" max="60" step="5" class="sp-slider" x-model.number="lanBufferMs" @change="syncPrefs()">
         </div>
         <div>
           <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('wan_buffer')"></span><span class="font-mono text-fg" x-text="wanBufferMs + ' ms'"></span></div>

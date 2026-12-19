@@ -47,7 +47,7 @@ public final class AudioCaptureEngine {
         int minBuf =
                 AudioRecord.getMinBufferSize(
                         SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufBytes = Math.max(minBuf * 2, 480 * 4 * 4);
+        int bufBytes = Math.max(minBuf * 4, 480 * 4 * 8);
 
         AudioRecord rec =
                 new AudioRecord.Builder()
@@ -76,7 +76,7 @@ public final class AudioCaptureEngine {
         int minBuf =
                 AudioRecord.getMinBufferSize(
                         SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufBytes = Math.max(minBuf * 2, 480 * 2 * 4);
+        int bufBytes = Math.max(minBuf * 4, 480 * 2 * 8);
 
         AudioRecord rec =
                 new AudioRecord.Builder()

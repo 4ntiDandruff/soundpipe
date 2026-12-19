@@ -1,3 +1,4 @@
+use soundpipe_proto::net_opt::tune_media_udp_socket;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicI16, Ordering};
 use std::sync::Arc;
@@ -303,6 +304,7 @@ impl UdpPusher {
         let socket = UdpSocket::bind(bind_addr)
             .await
             .map_err(|e| format!("UDP bind failed: {e}"))?;
+        tune_media_udp_socket(&socket, sess.media_addr.is_ipv6());
         let cipher = SessionCipher::new(sess.session_key);
         let encoder = AudioEncoder::new(mode, bitrate_kbps)
             .map_err(|e| format!("Encoder init failed: {e}"))?;

@@ -271,13 +271,13 @@ fn test_pcm_and_opus_codec_roundtrip_and_plc() {
 fn test_generate_test_tone_left_right_stereo_clean() {
     let blocks = soundpipe_dsp::test_tone::generate_test_tone_blocks(SR, LAN_PCM_FRAME_SAMPLES);
     assert!(
-        blocks.len() >= 300,
-        "expected >= 1.5s of 5ms blocks, got {}",
+        blocks.len() >= 350,
+        "expected >= 1.75s of 5ms blocks, got {}",
         blocks.len()
     );
 
-    // Phase 1 (first 30%): Left active, Right silent
-    let left_blk = &blocks[30];
+    // Phase 1 (near attack peak ~50ms): Left active, Right silent
+    let left_blk = &blocks[10];
     let l1_peak = left_blk
         .iter()
         .step_by(2)
@@ -288,17 +288,16 @@ fn test_generate_test_tone_left_right_stereo_clean() {
         .step_by(2)
         .fold(0.0f32, |a, &x| a.max(x.abs()));
     assert!(
-        l1_peak > 0.20 && l1_peak < 0.27,
-        "expected -12 dBFS left peak, got {l1_peak}"
+        l1_peak > 0.06 && l1_peak < 0.14,
+        "expected -18 dBFS warm left peak, got {l1_peak}"
     );
     assert!(
         r1_peak < 1e-6,
         "expected right silent during left phase, got {r1_peak}"
     );
 
-    // Phase 2 (middle): Right active, Left silent
-    let mid_idx = blocks.len() / 2;
-    let right_blk = &blocks[mid_idx];
+    // Phase 2 (Right segment ~660ms = block 132): Right active, Left silent
+    let right_blk = &blocks[132];
     let l2_peak = right_blk
         .iter()
         .step_by(2)
@@ -313,12 +312,12 @@ fn test_generate_test_tone_left_right_stereo_clean() {
         "expected left silent during right phase, got {l2_peak}"
     );
     assert!(
-        r2_peak > 0.20 && r2_peak < 0.27,
-        "expected -12 dBFS right peak, got {r2_peak}"
+        r2_peak > 0.06 && r2_peak < 0.14,
+        "expected -18 dBFS warm right peak, got {r2_peak}"
     );
 
-    // Phase 3 (final segment): Both channels active, zero clips
-    let st_blk = &blocks[blocks.len() - 40];
+    // Phase 3 (Stereo chord ~1270ms = block 254): Both channels active, zero clips
+    let st_blk = &blocks[254];
     let l3_peak = st_blk
         .iter()
         .step_by(2)
@@ -328,11 +327,117 @@ fn test_generate_test_tone_left_right_stereo_clean() {
         .skip(1)
         .step_by(2)
         .fold(0.0f32, |a, &x| a.max(x.abs()));
-    assert!(l3_peak > 0.20 && r3_peak > 0.20);
+    assert!(l3_peak > 0.05 && r3_peak > 0.05);
     for blk in &blocks {
         assert_eq!(blk.len(), LAN_PCM_FRAME_SAMPLES * 2);
-        assert!(blk.iter().all(|x| x.is_finite() && x.abs() <= 0.30));
+        assert!(blk.iter().all(|x| x.is_finite() && x.abs() <= 0.15));
     }
+}
+
+#[test]
+fn test_jitter_buffer_tolerates_wifi_reordering_up_to_5_packets_zero_loss() {
+    let mut jb = JitterBuffer::new(SR, 35, 140);
+    let mk = |seq: usize| {
+        gen_sine_stereo(
+            440.0,
+            0.4,
+            seq * LAN_PCM_FRAME_SAMPLES,
+            LAN_PCM_FRAME_SAMPLES,
+        )
+    };
+    for seq in 0..3usize {
+        jb.push(seq as u32, &mk(seq));
+    }
+    // Packet 3 arrives 5 packets (25 ms) late after packets 4..=8
+    for seq in 4..=8usize {
+        jb.push(seq as u32, &mk(seq));
+    }
+    jb.push(3, &mk(3));
+    assert_eq!(
+        jb.stats().lost_packets,
+        0,
+        "5-packet Wi-Fi reordering must not falsely trigger packet loss"
+    );
+}
+
+#[test]
+fn test_drift_resampler_tracks_500ppm_android_bt_clock_without_overflow() {
+    let target_ms = 35u32;
+    let mut jb = JitterBuffer::new(SR, target_ms, 140);
+    for seq in 0..7u32 {
+        let s = gen_sine_stereo(
+            440.0,
+            0.25,
+            seq as usize * LAN_PCM_FRAME_SAMPLES,
+            LAN_PCM_FRAME_SAMPLES,
+        );
+        jb.push(seq, &s);
+    }
+    let mut out = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+    let mut accum_extra = 0.0f64;
+    let mut stats = Default::default();
+    for block in 0..1000u32 {
+        accum_extra += (LAN_PCM_FRAME_SAMPLES as f64) * 500e-6;
+        let extra = accum_extra.floor() as usize;
+        accum_extra -= extra as f64;
+        let s = gen_sine_stereo(
+            440.0,
+            0.25,
+            block as usize * LAN_PCM_FRAME_SAMPLES,
+            LAN_PCM_FRAME_SAMPLES + extra,
+        );
+        jb.push(7 + block, &s);
+        stats = jb.pop_resampled(&mut out);
+        assert!(
+            stats.fill_ms < 80.0,
+            "fill_ms ran away under +500ppm drift: {:.2} ms at block {}",
+            stats.fill_ms,
+            block
+        );
+    }
+    assert!(
+        stats.drift_ppm > 300.0,
+        "expected drift_ppm to track +500ppm clock, got {:.1}",
+        stats.drift_ppm
+    );
+}
+
+#[test]
+fn test_jitter_buffer_plc_first_lost_packet_preserves_continuity_without_silence_hole() {
+    let mut jb = JitterBuffer::new(SR, 15, 120);
+    let mk = |seq: usize| {
+        gen_sine_stereo(
+            261.63,
+            0.5,
+            seq * LAN_PCM_FRAME_SAMPLES,
+            LAN_PCM_FRAME_SAMPLES,
+        )
+    };
+    for seq in 0..3usize {
+        jb.push(seq as u32, &mk(seq));
+    }
+    // Drop packet 3, push 4..=9
+    for seq in 4..=9usize {
+        jb.push(seq as u32, &mk(seq));
+    }
+    let mut combined = Vec::new();
+    let mut blk = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+    for _ in 0..7 {
+        jb.pop_resampled(&mut blk);
+        combined.extend_from_slice(&blk);
+    }
+    // Concealed packet slot (around frames 720..960) must keep non-zero RMS energy, not a silence hole
+    let concealed_slice = &combined[720 * 2..960 * 2];
+    let rms = rms_dbfs(concealed_slice);
+    assert!(
+        rms > -20.0,
+        "expected waveform PLC energy > -20 dBFS, got {rms:.2} dBFS"
+    );
+    let mut max_step = 0.0f32;
+    for i in 1..(combined.len() / 2) {
+        max_step = max_step.max((combined[i * 2] - combined[(i - 1) * 2]).abs());
+    }
+    assert!(max_step <= 0.20, "PLC click too large: {max_step:.4}");
 }
 
 #[test]

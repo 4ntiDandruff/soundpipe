@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicI16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use soundpipe_dsp::meter::LevelMeter;
@@ -164,10 +164,15 @@ impl SenderEngine {
 
                 let mut idle_pace = tokio::time::interval(frame_dur);
                 idle_pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                let idle_cutoff = Duration::from_millis(60);
+                let mut last_live_frame = Instant::now()
+                    .checked_sub(Duration::from_secs(1))
+                    .unwrap_or_else(Instant::now);
 
                 loop {
                     let has_test = overlay_bg.lock().map(|q| !q.is_empty()).unwrap_or(false);
-                    let out_chunk: Option<Vec<f32>> = if has_test {
+                    let live_paused = last_live_frame.elapsed() >= idle_cutoff;
+                    let out_chunk: Option<Vec<f32>> = if has_test && live_paused {
                         tokio::select! {
                             biased;
                             _ = cancel_rx.changed() => {
@@ -189,6 +194,7 @@ impl SenderEngine {
                                     sess.shutdown();
                                     return;
                                 };
+                                last_live_frame = Instant::now();
                                 apply_slewed_gain(&mut chunk, &gain_bg, &mut current_gain, max_gain_step);
                                 if let Ok(mut q) = overlay_bg.lock() {
                                     if let Some(tone) = q.pop_front() {
@@ -202,6 +208,45 @@ impl SenderEngine {
                             }
                             _ = idle_pace.tick() => {
                                 overlay_bg.lock().ok().and_then(|mut q| q.pop_front())
+                            }
+                        }
+                    } else if has_test {
+                        let stall_deadline = tokio::time::Instant::from_std(last_live_frame + idle_cutoff);
+                        tokio::select! {
+                            biased;
+                            _ = cancel_rx.changed() => {
+                                if *cancel_rx.borrow() {
+                                    sess.shutdown();
+                                    return;
+                                }
+                                None
+                            }
+                            _ = sess.wait_closed() => {
+                                if let Ok(mut t) = telem_bg.lock() {
+                                    t.connected = false;
+                                    t.last_error = Some("Connection lost; reconnecting".to_string());
+                                }
+                                break;
+                            }
+                            chunk_opt = frame_rx.recv() => {
+                                let Some(mut chunk) = chunk_opt else {
+                                    sess.shutdown();
+                                    return;
+                                };
+                                last_live_frame = Instant::now();
+                                apply_slewed_gain(&mut chunk, &gain_bg, &mut current_gain, max_gain_step);
+                                if let Ok(mut q) = overlay_bg.lock() {
+                                    if let Some(tone) = q.pop_front() {
+                                        for (dst, &src) in chunk.iter_mut().zip(tone.iter()) {
+                                            *dst = (*dst + src).clamp(-1.0, 1.0);
+                                        }
+                                    }
+                                }
+                                Some(chunk)
+                            }
+                            _ = tokio::time::sleep_until(stall_deadline) => {
+                                idle_pace.reset();
+                                None
                             }
                         }
                     } else {
@@ -230,6 +275,7 @@ impl SenderEngine {
                                     sess.shutdown();
                                     return;
                                 };
+                                last_live_frame = Instant::now();
                                 apply_slewed_gain(&mut chunk, &gain_bg, &mut current_gain, max_gain_step);
                                 Some(chunk)
                             }

@@ -581,12 +581,17 @@ impl DaemonRuntime {
                 let frame_dur = Duration::from_millis(if frame_samples <= 240 { 5 } else { 10 });
                 let mut idle_pace = tokio::time::interval(frame_dur);
                 idle_pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                let idle_cutoff = Duration::from_millis(60);
+                let mut last_live_frame = std::time::Instant::now()
+                    .checked_sub(Duration::from_secs(1))
+                    .unwrap_or_else(std::time::Instant::now);
 
                 loop {
                     let has_test = overlay_bg.lock().map(|q| !q.is_empty()).unwrap_or(false);
+                    let live_paused = last_live_frame.elapsed() >= idle_cutoff;
                     let mut out_chunk: Option<Vec<f32>> = None;
 
-                    if has_test {
+                    if has_test && live_paused {
                         tokio::select! {
                             biased;
                             _ = cancel_rx.changed() => {
@@ -605,6 +610,7 @@ impl DaemonRuntime {
                                     ctrl.shutdown();
                                     return;
                                 };
+                                last_live_frame = std::time::Instant::now();
                                 if let Ok(mut q) = overlay_bg.lock() {
                                     if let Some(tone) = q.pop_front() {
                                         for (dst, &src) in chunk.iter_mut().zip(tone.iter()) {
@@ -620,6 +626,42 @@ impl DaemonRuntime {
                                 if let Ok(mut q) = overlay_bg.lock() {
                                     out_chunk = q.pop_front();
                                 }
+                            }
+                        }
+                    } else if has_test {
+                        let stall_deadline =
+                            tokio::time::Instant::from_std(last_live_frame + idle_cutoff);
+                        tokio::select! {
+                            biased;
+                            _ = cancel_rx.changed() => {
+                                if *cancel_rx.borrow() {
+                                    ctrl.shutdown();
+                                    return;
+                                }
+                            }
+                            _ = ctrl.wait_closed() => {
+                                let mut guard = st.inner.write().await;
+                                guard.sender_telemetry.connected = false;
+                                break;
+                            }
+                            chunk_opt = frame_rx.recv() => {
+                                let Some(mut chunk) = chunk_opt else {
+                                    ctrl.shutdown();
+                                    return;
+                                };
+                                last_live_frame = std::time::Instant::now();
+                                if let Ok(mut q) = overlay_bg.lock() {
+                                    if let Some(tone) = q.pop_front() {
+                                        for (dst, &src) in chunk.iter_mut().zip(tone.iter()) {
+                                            *dst = (*dst + src).clamp(-1.0, 1.0);
+                                        }
+                                    }
+                                }
+                                out_chunk = Some(chunk);
+                            }
+                            _ = tokio::time::sleep_until(stall_deadline) => {
+                                idle_pace.reset();
+                                continue;
                             }
                         }
                     } else {
@@ -645,6 +687,7 @@ impl DaemonRuntime {
                                     ctrl.shutdown();
                                     return;
                                 };
+                                last_live_frame = std::time::Instant::now();
                                 out_chunk = Some(chunk);
                             }
                         }

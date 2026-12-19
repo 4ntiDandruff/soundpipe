@@ -164,7 +164,7 @@ public final class PeerStore {
     }
 
     public int getLanBufferMs() {
-        return prefs.getInt("lan_buffer_ms", 25);
+        return Math.max(20, Math.min(60, prefs.getInt("lan_buffer_ms", 35)));
     }
 
     public int getVolumePct() {
@@ -196,7 +196,7 @@ public final class PeerStore {
         prefs.edit()
                 .putString("theme", "light".equals(theme) ? "light" : "dark")
                 .putString("lang", "id".equals(lang) ? "id" : "en")
-                .putInt("lan_buffer_ms", Math.max(10, Math.min(40, lanBufMs)))
+                .putInt("lan_buffer_ms", Math.max(20, Math.min(60, lanBufMs)))
                 .putInt("wan_buffer_ms", Math.max(20, Math.min(80, wanBufMs)))
                 .putInt("wan_bitrate_kbps", Math.max(96, Math.min(256, wanBitrateKbps)))
                 .apply();

@@ -6,6 +6,7 @@ use soundpipe_dsp::codec::{AudioDecoder, AudioEncoder};
 use soundpipe_dsp::mixer::MultiSenderMixer;
 use soundpipe_proto::crypto::{ReplayWindow, SessionCipher};
 use soundpipe_proto::ipc::TransportMode;
+use soundpipe_proto::net_opt::tune_media_udp_socket;
 use soundpipe_proto::packet::{
     decode_header, MediaFlags, MediaHeader, LAN_PCM_FRAME_SAMPLES, PROTOCOL_VERSION,
 };
@@ -51,6 +52,7 @@ impl UdpMediaReceiver {
         mixer: Arc<Mutex<MultiSenderMixer>>,
     ) -> Result<Self, DaemonError> {
         let socket = UdpSocket::bind(addr).await?;
+        tune_media_udp_socket(&socket, addr.is_ipv6());
         let local_addr = socket.local_addr()?;
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
 
@@ -198,6 +200,7 @@ impl UdpMediaSender {
             "0.0.0.0:0"
         };
         let socket = UdpSocket::bind(bind_addr).await?;
+        tune_media_udp_socket(&socket, target_addr.is_ipv6());
         let cipher = SessionCipher::new(session.session_key);
         let encoder = AudioEncoder::new(mode, bitrate_kbps)?;
 
@@ -301,6 +304,7 @@ impl UdpMediaSender {
             "0.0.0.0:0"
         };
         self.socket = UdpSocket::bind(bind_addr).await?;
+        tune_media_udp_socket(&self.socket, self.target_addr.is_ipv6());
         Ok(())
     }
 }

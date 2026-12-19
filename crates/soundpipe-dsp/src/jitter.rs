@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
 
 const MAX_REORDER_PACKETS: usize = 64;
-const MAX_DRIFT_RATIO: f64 = 200e-6;
+const MAX_REORDER_WAIT_PACKETS: usize = 6;
+const MAX_DRIFT_RATIO: f64 = 1500e-6;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct JitterStats {
@@ -24,6 +25,8 @@ pub struct JitterBuffer {
     next_seq: Option<u32>,
     last_frame_len: usize,
     last_pushed_sample: (f32, f32),
+    last_good_frame: Vec<(f32, f32)>,
+    consecutive_losses: u32,
     need_fade_in: bool,
     primed: bool,
     prev_sample: (f32, f32),
@@ -57,6 +60,8 @@ impl JitterBuffer {
             next_seq: None,
             last_frame_len: 240,
             last_pushed_sample: (0.0, 0.0),
+            last_good_frame: Vec::with_capacity(480),
+            consecutive_losses: 0,
             need_fade_in: false,
             primed: false,
             prev_sample: (0.0, 0.0),
@@ -146,18 +151,24 @@ impl JitterBuffer {
                 return;
             };
             while let Some(mut frames) = self.reorder.remove(&expected) {
+                self.consecutive_losses = 0;
                 if self.need_fade_in {
+                    // Crossfade from last concealed sample into incoming packet to prevent clicks
                     let fade_len = ((self.sample_rate as usize * 25) / 10_000).min(frames.len());
+                    let (prev_l, prev_r) = self.last_pushed_sample;
                     for (i, sample) in frames.iter_mut().take(fade_len).enumerate() {
-                        let gain = (i + 1) as f32 / (fade_len.max(1) as f32);
-                        sample.0 *= gain;
-                        sample.1 *= gain;
+                        let g = (i + 1) as f32 / (fade_len.max(1) as f32);
+                        let inv = 1.0 - g;
+                        sample.0 = prev_l * inv + sample.0 * g;
+                        sample.1 = prev_r * inv + sample.1 * g;
                     }
                     self.need_fade_in = false;
                 }
                 if let Some(&last) = frames.last() {
                     self.last_pushed_sample = last;
                 }
+                self.last_good_frame.clear();
+                self.last_good_frame.extend_from_slice(&frames);
                 self.pcm.extend(frames);
                 expected = expected.wrapping_add(1);
             }
@@ -170,9 +181,9 @@ impl JitterBuffer {
             let Some((gap, first_future)) = self.nearest_future_seq(expected) else {
                 break;
             };
-            if gap > 0 && self.reorder.len() >= 2 {
+            if gap > 0 && self.reorder.len() >= MAX_REORDER_WAIT_PACKETS {
                 if gap >= 32 {
-                    // Burst loss: skip directly to earliest buffered future packet with one smooth fade-out
+                    // Burst loss: skip directly to earliest buffered future packet
                     self.lost_packets = self.lost_packets.saturating_add(u64::from(gap - 1));
                     self.next_seq = Some(first_future.wrapping_sub(1));
                 }
@@ -188,25 +199,70 @@ impl JitterBuffer {
             return;
         };
         self.lost_packets = self.lost_packets.saturating_add(1);
+        self.consecutive_losses = self.consecutive_losses.saturating_add(1);
         let len = self.last_frame_len.max(120);
-        let fade_len = ((self.sample_rate as usize * 25) / 10_000).min(len);
-        let (sl, sr) = self.last_pushed_sample;
-        for i in 0..len {
-            if i < fade_len {
-                let g = 1.0 - ((i + 1) as f32 / fade_len as f32);
-                self.pcm.push_back((sl * g, sr * g));
+
+        if self.consecutive_losses <= 2 && !self.last_good_frame.is_empty() {
+            // Time-reversed waveform repetition preserves C0 boundary continuity and
+            // local timbre without cutting a jarring silence hole on single Wi-Fi packet drops.
+            let target_gain = if self.consecutive_losses == 1 {
+                0.80
             } else {
-                self.pcm.push_back((0.0, 0.0));
+                0.45
+            };
+            let src_len = self.last_good_frame.len();
+            let mut last_out = self.last_pushed_sample;
+            for i in 0..len {
+                let idx = src_len - 1 - (i % src_len);
+                let s = self.last_good_frame[idx];
+                let progress = (i + 1) as f32 / len as f32;
+                let g = 1.0 - (1.0 - target_gain) * progress;
+                last_out = (s.0 * g, s.1 * g);
+                self.pcm.push_back(last_out);
             }
+            self.last_pushed_sample = last_out;
+        } else {
+            let fade_len = ((self.sample_rate as usize * 25) / 10_000).min(len);
+            let (sl, sr) = self.last_pushed_sample;
+            for i in 0..len {
+                if i < fade_len {
+                    let g = 1.0 - ((i + 1) as f32 / fade_len as f32);
+                    self.pcm.push_back((sl * g, sr * g));
+                } else {
+                    self.pcm.push_back((0.0, 0.0));
+                }
+            }
+            self.last_pushed_sample = (0.0, 0.0);
         }
-        self.last_pushed_sample = (0.0, 0.0);
+
         self.need_fade_in = true;
         self.next_seq = Some(expected.wrapping_add(1));
     }
 
     fn trim_overflow(&mut self) {
-        while self.pcm.len() > self.max_frames {
+        if self.pcm.len() <= self.max_frames {
+            return;
+        }
+        let drop_n = self.pcm.len() - self.max_frames;
+        let xfade = ((self.sample_rate as usize * 5) / 1000)
+            .min(drop_n)
+            .min(self.max_frames);
+        let mut old_head = Vec::with_capacity(xfade);
+        for _ in 0..xfade {
+            if let Some(s) = self.pcm.pop_front() {
+                old_head.push(s);
+            }
+        }
+        for _ in xfade..drop_n {
             self.pcm.pop_front();
+        }
+        for (i, &(ol, or)) in old_head.iter().enumerate() {
+            if let Some(dst) = self.pcm.get_mut(i) {
+                let g = (i + 1) as f32 / (old_head.len().max(1) as f32);
+                let inv = 1.0 - g;
+                dst.0 = ol * inv + dst.0 * g;
+                dst.1 = or * inv + dst.1 * g;
+            }
         }
     }
 
@@ -258,6 +314,8 @@ impl JitterBuffer {
                 self.curr_sample = (0.0, 0.0);
                 self.frac_pos = 1.0;
                 self.last_pushed_sample = (0.0, 0.0);
+                self.last_good_frame.clear();
+                self.consecutive_losses = 0;
                 out.fill(0.0);
                 return self.stats();
             }
@@ -265,7 +323,7 @@ impl JitterBuffer {
             self.empty_frames = 0;
         }
 
-        // Smooth PI clock-drift tracker; freeze & re-center when stream is idle/empty
+        // Smooth PI clock-drift tracker; handles up to ±1500 ppm Android/BT clock mismatch
         let read_rate = if self.pcm.is_empty() {
             self.drift_int = 0.0;
             self.drift_ppm = 0.0;
@@ -275,8 +333,8 @@ impl JitterBuffer {
             let fill = self.pcm.len() as f64;
             self.ema_fill = self.ema_fill * 0.92 + fill * 0.08;
             let err = self.ema_fill - self.target_frames as f64;
-            let kp = 2.5e-6;
-            let ki = 1.5e-7;
+            let kp = 4.0e-6;
+            let ki = 3.0e-7;
             self.drift_int = (self.drift_int + ki * err).clamp(-MAX_DRIFT_RATIO, MAX_DRIFT_RATIO);
             let rate_offset = if err.abs() < 0.05 && self.drift_int.abs() < 1e-7 {
                 0.0
