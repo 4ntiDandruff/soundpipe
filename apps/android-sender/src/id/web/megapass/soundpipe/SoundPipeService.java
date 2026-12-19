@@ -665,8 +665,8 @@ public final class SoundPipeService extends Service {
                                 }
                             }
                         },
-                        100,
-                        120,
+                        50,
+                        50,
                         TimeUnit.MILLISECONDS);
     }
 

@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicI16, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -410,6 +410,28 @@ impl Drop for SenderEngine {
     }
 }
 
+static STANDALONE_TEST_METER: OnceLock<Mutex<AndroidTelemetry>> = OnceLock::new();
+
+fn standalone_meter_cell() -> &'static Mutex<AndroidTelemetry> {
+    STANDALONE_TEST_METER.get_or_init(|| Mutex::new(AndroidTelemetry::default()))
+}
+
+pub fn standalone_test_telemetry() -> AndroidTelemetry {
+    standalone_meter_cell()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+struct ResetStandaloneMeter;
+impl Drop for ResetStandaloneMeter {
+    fn drop(&mut self) {
+        if let Ok(mut g) = standalone_meter_cell().lock() {
+            *g = AndroidTelemetry::default();
+        }
+    }
+}
+
 pub fn play_standalone_test_tone_sync(
     peer: PeerRecord,
     mode: TransportMode,
@@ -446,17 +468,29 @@ pub fn play_standalone_test_tone_sync(
         for _ in 0..8 {
             blocks.push(silence.clone());
         }
+        let _reset_guard = ResetStandaloneMeter;
+        let mut meter = LevelMeter::new();
         let frame_dur = Duration::from_millis(if frame_samples <= 240 { 5 } else { 10 });
         let mut pace = tokio::time::interval(frame_dur);
         pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-        for block in &blocks {
+        for (idx, block) in blocks.iter().enumerate() {
             pace.tick().await;
             if sess.is_finished() {
                 sess.shutdown();
                 return Err("Receiver closed connection during test tone".to_string());
             }
             udp.send_frame(block).await?;
+            let lv = meter.process_interleaved(block);
+            if idx.is_multiple_of(2) {
+                if let Ok(mut t) = standalone_meter_cell().lock() {
+                    t.rms_l_db = lv.rms_l_db;
+                    t.rms_r_db = lv.rms_r_db;
+                    t.peak_l_db = lv.peak_l_db;
+                    t.peak_r_db = lv.peak_r_db;
+                    t.clipped_samples = meter.total_clipped;
+                }
+            }
         }
         // Small drain window so receiver plays final block before control teardown
         tokio::time::sleep(Duration::from_millis(80)).await;

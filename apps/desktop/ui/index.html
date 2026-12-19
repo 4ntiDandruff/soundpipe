@@ -227,7 +227,7 @@
           </div>
           <button type="button" @click="playTestTone()" :disabled="!connectedPeerId"
                   class="col-span-4 sp-btn min-h-[52px] px-4 rounded-[14px] text-[13px] font-semibold disabled:opacity-40"
-                  :class="testPlaying ? 'bg-goodBg text-goodInk' : 'bg-tile text-fg hover:bg-elevate'"
+                  :class="testPlaying ? 'bg-elevateHi text-fg' : 'bg-tile text-fg hover:bg-elevate'"
                   x-text="testPlaying ? t('test_playing') : t('test_sound')"></button>
         </div>
       </div>
@@ -286,7 +286,7 @@
                   x-text="t('pairing_pin')"></button>
           <button type="button" @click="playTestTone()" :disabled="Boolean(connectedPeerId)"
                   class="sp-btn min-h-12 px-4 rounded-[14px] text-[13px] font-semibold disabled:opacity-40"
-                  :class="testPlaying ? 'bg-goodBg text-goodInk' : 'bg-tile text-fg hover:bg-elevate'"
+                  :class="testPlaying ? 'bg-elevateHi text-fg' : 'bg-tile text-fg hover:bg-elevate'"
                   x-text="testPlaying ? t('test_playing') : t('test_speaker')"></button>
         </div>
 

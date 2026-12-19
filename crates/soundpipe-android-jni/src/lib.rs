@@ -16,7 +16,8 @@ use soundpipe_proto::config::PeerRecord;
 
 use crate::engine::{
     get_remote_output_volume_sync, pair_with_receiver_sync, parse_transport_mode,
-    play_standalone_test_tone_sync, set_remote_output_volume_sync, AndroidTelemetry, SenderEngine,
+    play_standalone_test_tone_sync, set_remote_output_volume_sync, standalone_test_telemetry,
+    SenderEngine,
 };
 
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
@@ -377,7 +378,7 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeGetTele
     handle: jlong,
 ) -> jstring {
     let telem = if handle <= 0 {
-        AndroidTelemetry::default()
+        standalone_test_telemetry()
     } else {
         catch_unwind(AssertUnwindSafe(|| {
             lookup_session(handle as u64)

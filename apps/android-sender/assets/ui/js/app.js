@@ -119,6 +119,7 @@ window.soundpipeApp = function soundpipeApp() {
     pairError: "",
     pairBusy: false,
     testing: false,
+    testTimer: null,
     toastText: "",
     toastKind: "good",
     toastTimer: null,
@@ -175,16 +176,23 @@ window.soundpipeApp = function soundpipeApp() {
           this.pairError = "Pairing error";
         }
       };
-      window.__soundpipeOnTestDone = (raw) => {
-        this.testing = false;
+      window.__soundpipeOnTestDone = (raw, wasLive) => {
         try {
           const res = typeof raw === "string" ? JSON.parse(raw) : raw;
-          if (res.ok) {
-            this.showToast("good", this.t("test_tone_done"));
-          } else if (res.error) {
+          if (!res.ok && res.error) {
+            this.testing = false;
             this.showToast("bad", res.error);
+            return;
           }
         } catch (_) {}
+        if (wasLive) {
+          if (this.testTimer) clearTimeout(this.testTimer);
+          this.testTimer = setTimeout(() => {
+            this.testing = false;
+          }, 2000);
+        } else {
+          this.testing = false;
+        }
       };
       window.__soundpipeHandleBack = () => {
         const openDlg = document.querySelector("dialog[open]");
@@ -273,7 +281,7 @@ window.soundpipeApp = function soundpipeApp() {
     },
 
     isSignalActive() {
-      return this.streaming && (this.telemetry.rms_l_db > -55 || this.telemetry.rms_r_db > -55);
+      return (this.streaming || this.testing) && (this.telemetry.peak_l_db > -55 || this.telemetry.peak_r_db > -55);
     },
 
     meterWidth(db) {

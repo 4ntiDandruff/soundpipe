@@ -543,8 +543,7 @@ function soundpipeApp() {
           if (this.testTimer) clearTimeout(this.testTimer);
           this.testTimer = setTimeout(() => {
             this.testPlaying = false;
-          }, 1900);
-          this.showNotice(this.t("test_tone_playing"));
+          }, 2000);
         } else if (resp && resp.type === "error") {
           this.showNotice(resp.message);
         }

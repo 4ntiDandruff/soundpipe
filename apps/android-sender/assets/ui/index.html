@@ -119,14 +119,14 @@
             <span class="text-xs font-mono text-fg3 w-3">L</span>
             <div class="sp-meter-track flex-1">
               <div class="sp-meter-fill"
-                   :style="`width:${meterWidth(telemetry.rms_l_db)};background:${meterFill(telemetry.rms_l_db)}`"></div>
+                   :style="`width:${meterWidth(telemetry.peak_l_db)};background:${meterFill(telemetry.peak_l_db)}`"></div>
             </div>
           </div>
           <div class="flex items-center gap-2">
             <span class="text-xs font-mono text-fg3 w-3">R</span>
             <div class="sp-meter-track flex-1">
               <div class="sp-meter-fill"
-                   :style="`width:${meterWidth(telemetry.rms_r_db)};background:${meterFill(telemetry.rms_r_db)}`"></div>
+                   :style="`width:${meterWidth(telemetry.peak_r_db)};background:${meterFill(telemetry.peak_r_db)}`"></div>
             </div>
           </div>
         </div>
@@ -173,7 +173,7 @@
 
         <button type="button" @click="runTestSound()" :disabled="testing"
                 class="sp-btn w-full min-h-11 px-4 rounded-[12px] text-[13px] font-semibold flex items-center justify-center gap-2"
-                :class="testing ? 'bg-goodBg text-goodInk' : 'bg-elevate text-fg'">
+                :class="testing ? 'bg-elevateHi text-fg' : 'bg-elevate text-fg'">
           <svg class="w-4 h-4 fill-current shrink-0" :class="testing ? 'sp-playing-icon' : ''" viewBox="0 0 20 20" aria-hidden="true">
             <path d="M10.5 3.75a.75.75 0 0 0-1.264-.546L5.203 7H2.667a.75.75 0 0 0-.7.48A6.985 6.985 0 0 0 1.5 10c0 .887.165 1.737.468 2.52.111.29.39.48.7.48h2.535l4.033 3.796a.75.75 0 0 0 1.264-.546V3.75ZM16.45 5.05a.75.75 0 0 0-1.06 1.061 5.5 5.5 0 0 1 0 7.778.75.75 0 0 0 1.06 1.06 7 7 0 0 0 0-9.899Z"/>
           </svg>
@@ -407,7 +407,7 @@
           </svg>
           <div>
             <h2 class="text-[16px] font-semibold text-fg leading-tight" x-text="t('about_developer')"></h2>
-            <p class="text-xs font-mono text-fg3">SoundPipe Android 0.1.1 · MIT</p>
+            <p class="text-xs font-mono text-fg3">SoundPipe Android 0.1.2 · MIT</p>
           </div>
         </div>
         <button type="button" @click="closeDialog('about-dialog')"

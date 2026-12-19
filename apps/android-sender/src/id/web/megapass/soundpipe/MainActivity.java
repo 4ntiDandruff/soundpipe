@@ -473,6 +473,27 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         }
     }
 
+    private static final class TestMeterPoller implements Runnable {
+        private final MainActivity host;
+        private volatile boolean active = true;
+
+        TestMeterPoller(MainActivity host) {
+            this.host = host;
+        }
+
+        void stop() {
+            active = false;
+            host.mainHandler.removeCallbacks(this);
+        }
+
+        @Override
+        public void run() {
+            if (!active) return;
+            host.onTelemetry(NativeBridge.nativeGetTelemetryJson(0));
+            host.mainHandler.postDelayed(this, 50L);
+        }
+    }
+
     private static final class JsBridge {
         private final MainActivity host;
 
@@ -620,8 +641,10 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             host.bgPool.execute(
                     () -> {
                         String raw;
+                        boolean wasLive = false;
                         SoundPipeService svc = SoundPipeService.getInstance();
                         if (svc != null && SoundPipeService.isRunningStreaming()) {
+                            wasLive = true;
                             raw = svc.triggerLiveTestTone();
                         } else {
                             JSONObject peer = host.peerStore.findPeer(host.peerStore.getSelectedPeerId());
@@ -633,17 +656,26 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                                         "wan_opus".equals(mode)
                                                 ? host.peerStore.getWanBufferMs()
                                                 : host.peerStore.getLanBufferMs();
-                                raw =
-                                        NativeBridge.nativePlayStandaloneTestTone(
-                                                peer.toString(),
-                                                mode,
-                                                jitter,
-                                                host.peerStore.getWanBitrateKbps());
+                                final TestMeterPoller poller = new TestMeterPoller(host);
+                                host.mainHandler.post(poller);
+                                try {
+                                    raw =
+                                            NativeBridge.nativePlayStandaloneTestTone(
+                                                    peer.toString(),
+                                                    mode,
+                                                    jitter,
+                                                    host.peerStore.getWanBitrateKbps());
+                                } finally {
+                                    poller.stop();
+                                    host.onTelemetry(NativeBridge.nativeGetTelemetryJson(0));
+                                }
                             }
                         }
                         host.evalJs(
                                 "window.__soundpipeOnTestDone && window.__soundpipeOnTestDone("
                                         + JSONObject.quote(raw)
+                                        + ","
+                                        + (wasLive ? "true" : "false")
                                         + ");");
                     });
         }
