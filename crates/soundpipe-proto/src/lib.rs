@@ -2,6 +2,7 @@ pub mod config;
 pub mod control;
 pub mod crypto;
 pub mod ipc;
+pub mod ipc_transport;
 pub mod net_opt;
 pub mod packet;
 pub mod pairing;

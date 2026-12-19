@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use std::sync::{Arc, Mutex};
 
 use soundpipe_daemon::gain_guard::{

@@ -1,5 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -52,6 +53,14 @@ impl Default for AppConfig {
 }
 
 fn default_hostname() -> String {
+    #[cfg(windows)]
+    {
+        if let Ok(name) = std::env::var("COMPUTERNAME") {
+            if !name.trim().is_empty() {
+                return name.trim().to_string();
+            }
+        }
+    }
     std::env::var("HOSTNAME")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -61,7 +70,13 @@ fn default_hostname() -> String {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
         })
-        .unwrap_or_else(|| "linux-host".to_string())
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                "windows-host".to_string()
+            } else {
+                "linux-host".to_string()
+            }
+        })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -90,39 +105,76 @@ impl PeerRecord {
 }
 
 pub fn default_config_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-        if !xdg.trim().is_empty() {
-            return PathBuf::from(xdg).join("soundpipe");
+    #[cfg(windows)]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            if !local.trim().is_empty() {
+                return PathBuf::from(local).join("SoundPipe");
+            }
         }
+        if let Ok(roaming) = std::env::var("APPDATA") {
+            if !roaming.trim().is_empty() {
+                return PathBuf::from(roaming).join("SoundPipe");
+            }
+        }
+        return std::env::temp_dir().join("SoundPipe");
     }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join(".config").join("soundpipe");
+    #[cfg(not(windows))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            if !xdg.trim().is_empty() {
+                return PathBuf::from(xdg).join("soundpipe");
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home).join(".config").join("soundpipe");
+        }
+        PathBuf::from("/tmp/soundpipe-config")
     }
-    PathBuf::from("/tmp/soundpipe-config")
 }
 
 pub fn default_state_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
-        if !xdg.trim().is_empty() {
-            return PathBuf::from(xdg).join("soundpipe");
+    #[cfg(windows)]
+    {
+        default_config_dir()
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
+            if !xdg.trim().is_empty() {
+                return PathBuf::from(xdg).join("soundpipe");
+            }
         }
+        if let Ok(home) = std::env::var("HOME") {
+            return PathBuf::from(home)
+                .join(".local")
+                .join("state")
+                .join("soundpipe");
+        }
+        PathBuf::from("/tmp/soundpipe-state")
     }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home)
-            .join(".local")
-            .join("state")
-            .join("soundpipe");
-    }
-    PathBuf::from("/tmp/soundpipe-state")
 }
 
 pub fn default_socket_path() -> PathBuf {
-    if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
-        if !runtime.trim().is_empty() {
-            return PathBuf::from(runtime).join("soundpipe.sock");
-        }
+    #[cfg(windows)]
+    {
+        let user = std::env::var("USERNAME")
+            .unwrap_or_else(|_| "user".to_string())
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect::<String>();
+        let suffix = if user.is_empty() { "user" } else { &user };
+        PathBuf::from(format!(r"\\.\pipe\soundpipe-{suffix}"))
     }
-    PathBuf::from("/tmp/soundpipe.sock")
+    #[cfg(not(windows))]
+    {
+        if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
+            if !runtime.trim().is_empty() {
+                return PathBuf::from(runtime).join("soundpipe.sock");
+            }
+        }
+        PathBuf::from("/tmp/soundpipe.sock")
+    }
 }
 
 pub fn backup_path(path: &Path) -> PathBuf {
@@ -241,16 +293,40 @@ fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<(), ProtoError
     let suffix: u64 = OsRng.gen();
     let tmp_path = parent.join(format!(".{file_name}.tmp.{suffix:016x}"));
 
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(&tmp_path)?;
-    file.set_permissions(fs::Permissions::from_mode(mode))?;
+    #[cfg(unix)]
+    let mut file = {
+        let f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp_path)?;
+        f.set_permissions(fs::Permissions::from_mode(mode))?;
+        f
+    };
+    #[cfg(not(unix))]
+    let mut file = {
+        let _ = mode;
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?
+    };
     file.write_all(content)?;
     file.sync_all()?;
     drop(file);
 
-    fs::rename(&tmp_path, path)?;
+    #[cfg(windows)]
+    {
+        if fs::rename(&tmp_path, path).is_err() {
+            if path.exists() {
+                let _ = fs::remove_file(path);
+            }
+            fs::rename(&tmp_path, path)?;
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(&tmp_path, path)?;
+    }
     Ok(())
 }

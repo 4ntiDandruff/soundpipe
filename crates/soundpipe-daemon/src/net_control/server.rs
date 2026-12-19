@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 
 use super::pair_server::handle_pair_server;
 use super::{decode_fixed_32, now_ms, KeepaliveConfig};
-use crate::bluez_guard::{read_sink_volume_pct, set_sink_volume_pct};
+use crate::audio_platform::{read_sink_volume_pct, set_sink_volume_pct};
 use crate::net_media::ReceiverMediaSession;
 use crate::state::{ActiveSenderMeta, DaemonState};
 use crate::DaemonError;

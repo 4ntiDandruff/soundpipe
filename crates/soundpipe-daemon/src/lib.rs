@@ -1,13 +1,20 @@
+pub mod audio_platform;
+#[cfg(target_os = "linux")]
 pub mod bluez_guard;
 pub mod discovery;
+#[cfg(target_os = "linux")]
 pub mod gain_guard;
 pub mod ipc_server;
 pub mod net_control;
 pub mod net_media;
+#[cfg(target_os = "linux")]
 pub mod pw_receiver;
+#[cfg(target_os = "linux")]
 pub mod pw_sender;
 pub mod runtime;
 pub mod state;
+#[cfg(target_os = "windows")]
+pub mod win_audio;
 
 pub const SENDER_NODE_NAME: &str = "soundpipe_out";
 

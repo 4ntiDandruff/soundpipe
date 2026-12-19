@@ -1,13 +1,11 @@
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+use soundpipe_proto::ipc_transport::{cleanup_stale_endpoint, LocalIpcListener, LocalStream};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::JoinHandle;
 
@@ -50,17 +48,7 @@ impl IpcServerHandle {
         runtime: Arc<DaemonRuntime>,
         shutdown_tx: watch::Sender<bool>,
     ) -> Result<Self, DaemonError> {
-        if let Some(parent) = socket_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-        if socket_path.exists() {
-            let _ = fs::remove_file(&socket_path);
-        }
-
-        let listener = UnixListener::bind(&socket_path)?;
-        fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))?;
+        let mut listener = LocalIpcListener::bind(&socket_path)?;
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let sub_count = Arc::new(AtomicUsize::new(0));
@@ -129,7 +117,7 @@ impl IpcServerHandle {
                     }
                     res = listener.accept() => res,
                 };
-                let Ok((stream, _)) = accepted else {
+                let Ok(stream) = accepted else {
                     continue;
                 };
                 let rt = runtime.clone();
@@ -166,7 +154,7 @@ impl IpcServerHandle {
         let _ = self.cancel_tx.send(true);
         self.accept_task.abort();
         self.telemetry_task.abort();
-        let _ = fs::remove_file(&self.socket_path);
+        cleanup_stale_endpoint(&self.socket_path);
     }
 }
 
@@ -177,7 +165,7 @@ impl Drop for IpcServerHandle {
 }
 
 async fn handle_ipc_client(
-    stream: UnixStream,
+    stream: LocalStream,
     runtime: Arc<DaemonRuntime>,
     sub_count: Arc<AtomicUsize>,
     sub_notify: Arc<Notify>,
@@ -185,7 +173,7 @@ async fn handle_ipc_client(
     shutdown_tx: watch::Sender<bool>,
     cancel_rx: &mut watch::Receiver<bool>,
 ) {
-    let (rd, mut wr) = stream.into_split();
+    let (rd, mut wr) = tokio::io::split(stream);
     let mut reader = BufReader::new(rd);
     let mut line = String::new();
 

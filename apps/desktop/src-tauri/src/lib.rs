@@ -1,18 +1,17 @@
 pub mod ipc_client;
 pub mod tray;
 
-use std::fs;
-use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream as StdUnixStream;
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::Duration;
 
 use soundpipe_proto::config::default_socket_path;
 use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+use soundpipe_proto::ipc_transport::{
+    cleanup_stale_endpoint, derived_gui_wakeup_path, probe_local_ipc_sync, send_one_way_sync,
+    LocalIpcListener,
+};
 use tauri::{Manager, WindowEvent};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
-use tokio::net::UnixListener;
 use tokio::sync::watch;
 
 use crate::ipc_client::{
@@ -68,8 +67,11 @@ fn open_developer_url() -> Result<(), String> {
     };
     #[cfg(target_os = "windows")]
     let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", "", DEVELOPER_URL]);
+        c.args(["/C", "start", "", DEVELOPER_URL])
+            .creation_flags(CREATE_NO_WINDOW);
         c
     };
     cmd.stdin(std::process::Stdio::null())
@@ -80,34 +82,21 @@ fn open_developer_url() -> Result<(), String> {
         .map_err(|e| format!("failed to open developer page: {e}"))
 }
 
-fn gui_wakeup_socket_path() -> PathBuf {
-    let base = default_socket_path();
-    base.parent()
-        .map(|p| p.join("soundpipe-gui.sock"))
-        .unwrap_or_else(|| PathBuf::from("/tmp/soundpipe-gui.sock"))
-}
-
-fn try_focus_existing_gui(sock: &PathBuf) -> bool {
-    if let Ok(mut stream) = StdUnixStream::connect(sock) {
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-        let _ = stream.write_all(b"show\n");
-        let _ = stream.flush();
-        return true;
-    }
-    false
+fn try_focus_existing_gui(sock: &Path) -> bool {
+    send_one_way_sync(sock, b"show\n")
 }
 
 pub fn run() {
     let start_minimized = std::env::args().any(|a| a == "--minimized" || a == "--tray");
-    let gui_sock = gui_wakeup_socket_path();
+    let socket_path = default_socket_path();
+    let gui_sock = derived_gui_wakeup_path(&socket_path);
     if !start_minimized && try_focus_existing_gui(&gui_sock) {
         return;
     }
-    if start_minimized && StdUnixStream::connect(&gui_sock).is_ok() {
+    if start_minimized && probe_local_ipc_sync(&gui_sock) {
         return;
     }
 
-    let socket_path = default_socket_path();
     let ipc = IpcClient::new(socket_path.clone());
     let (telemetry_active_tx, telemetry_active_rx) = watch::channel(!start_minimized);
 
@@ -137,12 +126,8 @@ pub fn run() {
             let wake_handle = app.handle().clone();
             let wake_sock = gui_sock.clone();
             tauri::async_runtime::spawn(async move {
-                if wake_sock.exists() {
-                    let _ = fs::remove_file(&wake_sock);
-                }
-                if let Ok(listener) = UnixListener::bind(&wake_sock) {
-                    let _ = fs::set_permissions(&wake_sock, fs::Permissions::from_mode(0o600));
-                    while let Ok((stream, _)) = listener.accept().await {
+                if let Ok(mut listener) = LocalIpcListener::bind(&wake_sock) {
+                    while let Ok(stream) = listener.accept().await {
                         let mut br = tokio::io::BufReader::new(stream).take(64);
                         let mut line = String::new();
                         if tokio::time::timeout(Duration::from_secs(1), br.read_line(&mut line))
@@ -184,5 +169,5 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error running SoundPipe desktop application");
 
-    let _ = fs::remove_file(cleanup_sock);
+    cleanup_stale_endpoint(&cleanup_sock);
 }

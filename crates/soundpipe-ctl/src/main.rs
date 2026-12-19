@@ -1,10 +1,9 @@
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use soundpipe_proto::config::default_socket_path;
 use soundpipe_proto::ipc::{DaemonRole, IpcRequest, IpcResponse, TransportMode};
+use soundpipe_proto::ipc_transport::send_request_sync;
 
 fn usage() {
     println!(
@@ -33,26 +32,10 @@ fn usage() {
     );
 }
 
-fn send_request(socket: &PathBuf, req: &IpcRequest) -> Result<IpcResponse, String> {
-    let mut stream = UnixStream::connect(socket)
-        .map_err(|e| format!("cannot connect to {}: {e}", socket.display()))?;
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+fn send_request(socket: &Path, req: &IpcRequest) -> Result<IpcResponse, String> {
     let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
     line.push('\n');
-    stream
-        .write_all(line.as_bytes())
-        .map_err(|e| format!("IPC write failed: {e}"))?;
-    stream.flush().map_err(|e| e.to_string())?;
-
-    let mut reader = BufReader::new(stream);
-    let mut resp_line = String::new();
-    let n = reader
-        .read_line(&mut resp_line)
-        .map_err(|e| format!("IPC read failed: {e}"))?;
-    if n == 0 {
-        return Err("daemon closed IPC connection without response".into());
-    }
+    let resp_line = send_request_sync(socket, &line, Duration::from_secs(15))?;
     serde_json::from_str(&resp_line).map_err(|e| format!("invalid daemon response: {e}"))
 }
 

@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
@@ -5,9 +6,9 @@ use soundpipe_daemon::ipc_server::IpcServerHandle;
 use soundpipe_daemon::runtime::DaemonRuntime;
 use soundpipe_daemon::state::DaemonState;
 use soundpipe_proto::ipc::{DaemonRole, IpcRequest, IpcResponse};
+use soundpipe_proto::ipc_transport::connect_local_ipc;
 use tempfile::tempdir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 use tokio::sync::watch;
 
 #[tokio::test]
@@ -22,12 +23,15 @@ async fn test_ipc_socket_permissions_0600_and_get_state() {
         .await
         .unwrap();
 
-    let mode = std::fs::metadata(&sock_path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600, "IPC socket must be 0600");
+    #[cfg(unix)]
+    {
+        let mode = std::fs::metadata(&sock_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "IPC socket must be 0600");
+    }
 
     // Valid GetState returns IpcResponse::State
-    let stream = UnixStream::connect(&sock_path).await.unwrap();
-    let (rd, mut wr) = stream.into_split();
+    let stream = connect_local_ipc(&sock_path).await.unwrap();
+    let (rd, mut wr) = tokio::io::split(stream);
     let mut reader = BufReader::new(rd);
 
     let req_line = format!(
@@ -76,8 +80,8 @@ async fn test_telemetry_stops_when_no_subscribers() {
 
     // Subscribe and confirm telemetry ticks arrive
     {
-        let stream = UnixStream::connect(&sock_path).await.unwrap();
-        let (rd, mut wr) = stream.into_split();
+        let stream = connect_local_ipc(&sock_path).await.unwrap();
+        let (rd, mut wr) = tokio::io::split(stream);
         let mut reader = BufReader::new(rd);
         let req = format!(
             "{}\n",
@@ -121,8 +125,8 @@ async fn test_play_test_tone_disconnected_sender_returns_error() {
         .await
         .unwrap();
 
-    let stream = UnixStream::connect(&sock_path).await.unwrap();
-    let (rd, mut wr) = stream.into_split();
+    let stream = connect_local_ipc(&sock_path).await.unwrap();
+    let (rd, mut wr) = tokio::io::split(stream);
     let mut reader = BufReader::new(rd);
 
     let req = format!(
@@ -277,7 +281,7 @@ async fn test_connect_unknown_peer_and_self_loop_receiver_preserve_state() {
         soundpipe_daemon::ipc_server::IpcServerHandle::bind(sock.clone(), runtime.clone(), sd_tx)
             .await
             .unwrap();
-    let mut stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+    let mut stream = connect_local_ipc(&sock).await.unwrap();
     let huge = format!("{}\n", "A".repeat(70_000));
     tokio::io::AsyncWriteExt::write_all(&mut stream, huge.as_bytes())
         .await

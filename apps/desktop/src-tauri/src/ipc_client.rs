@@ -4,10 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+use soundpipe_proto::ipc_transport::{connect_local_ipc, LocalStream};
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::net::UnixStream;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::process::Command;
 use tokio::sync::{watch, Mutex};
 
@@ -16,26 +15,34 @@ pub async fn ensure_daemon_running(
     spawn_cmd: &Path,
     timeout: Duration,
 ) -> Result<(), String> {
-    if UnixStream::connect(socket_path).await.is_ok() {
+    if connect_local_ipc(socket_path).await.is_ok() {
         return Ok(());
     }
 
-    let mut child = Command::new(spawn_cmd)
-        .arg("--socket")
+    let mut cmd = Command::new(spawn_cmd);
+    cmd.arg("--socket")
         .arg(socket_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("failed to spawn daemon '{}': {e}", spawn_cmd.display()))?;
 
     let deadline = Instant::now() + timeout;
     loop {
-        if UnixStream::connect(socket_path).await.is_ok() {
+        if connect_local_ipc(socket_path).await.is_ok() {
             return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
-            if UnixStream::connect(socket_path).await.is_ok() {
+            if connect_local_ipc(socket_path).await.is_ok() {
                 return Ok(());
             }
             return Err(format!(
@@ -56,24 +63,32 @@ pub async fn ensure_daemon_running(
 }
 
 pub fn resolve_daemon_binary() -> PathBuf {
+    let bin_name = if cfg!(windows) {
+        "soundpiped.exe"
+    } else {
+        "soundpiped"
+    };
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let sibling = dir.join("soundpiped");
+            let sibling = dir.join(bin_name);
             if sibling.exists() {
                 return sibling;
             }
         }
     }
-    let sys_bin = PathBuf::from("/usr/bin/soundpiped");
-    if sys_bin.exists() {
-        return sys_bin;
+    #[cfg(not(windows))]
+    {
+        let sys_bin = PathBuf::from("/usr/bin/soundpiped");
+        if sys_bin.exists() {
+            return sys_bin;
+        }
     }
-    PathBuf::from("soundpiped")
+    PathBuf::from(bin_name)
 }
 
 struct IpcConn {
-    reader: BufReader<OwnedReadHalf>,
-    writer: OwnedWriteHalf,
+    reader: BufReader<ReadHalf<LocalStream>>,
+    writer: WriteHalf<LocalStream>,
 }
 
 #[derive(Clone)]
@@ -107,10 +122,10 @@ impl IpcClient {
         for attempt in 0..2 {
             let reused = guard.is_some();
             if guard.is_none() {
-                let stream = UnixStream::connect(&self.socket_path)
+                let stream = connect_local_ipc(&self.socket_path)
                     .await
                     .map_err(|e| format!("connect to '{}': {e}", self.socket_path.display()))?;
-                let (rd, wr) = stream.into_split();
+                let (rd, wr) = tokio::io::split(stream);
                 *guard = Some(IpcConn {
                     reader: BufReader::new(rd),
                     writer: wr,
@@ -184,21 +199,23 @@ pub fn spawn_telemetry_bridge(
                 continue;
             }
 
-            let stream = match UnixStream::connect(&socket_path).await {
+            let stream = match connect_local_ipc(&socket_path).await {
                 Ok(s) => s,
                 Err(_) => {
                     let _ = app.emit_to("main", "daemon-status", "reconnecting");
+                    let daemon_bin = resolve_daemon_binary();
+                    let _ =
+                        ensure_daemon_running(&socket_path, &daemon_bin, Duration::from_secs(2))
+                            .await;
                     tokio::select! {
-                        res = active_rx.changed() => {
-                            if res.is_err() { break; }
-                        }
-                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                        _ = active_rx.changed() => {}
+                        _ = tokio::time::sleep(Duration::from_millis(750)) => {}
                     }
                     continue;
                 }
             };
 
-            let (rd, mut wr) = stream.into_split();
+            let (rd, mut wr) = tokio::io::split(stream);
             let sub_line = format!(
                 "{}\n",
                 serde_json::to_string(&IpcRequest::SubscribeTelemetry).expect("serialize sub")

@@ -1,4 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
@@ -186,15 +187,21 @@ fn test_peers_atomic_save_sets_0600() {
     }];
 
     save_peers_atomic(&path, &peers).unwrap();
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600);
+    #[cfg(unix)]
+    {
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
     let loaded = load_peers(&path).unwrap();
     assert_eq!(loaded, peers);
 
     let bak = backup_path(&path);
     assert!(bak.exists(), "peers.json.bak must be written atomically");
-    let bak_mode = std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777;
-    assert_eq!(bak_mode, 0o600);
+    #[cfg(unix)]
+    {
+        let bak_mode = std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777;
+        assert_eq!(bak_mode, 0o600);
+    }
 
     // Corrupt primary peers.json -> automatic fallback to .bak
     std::fs::write(&path, b"{broken json").unwrap();
@@ -241,4 +248,50 @@ fn test_telemetry_default_is_silent_minus_120db() {
         "idle peak_r must be silent, got {}",
         t.mixer_peak_r_db
     );
+}
+
+#[tokio::test]
+async fn test_local_ipc_transport_async_and_sync_roundtrip() {
+    use soundpipe_proto::ipc_transport::{connect_local_ipc, send_request_sync, LocalIpcListener};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let dir = tempdir().unwrap();
+    let sock = dir.path().join("transport-test.sock");
+    let mut listener = LocalIpcListener::bind(&sock).unwrap();
+
+    let srv = tokio::spawn(async move {
+        for _ in 0..2 {
+            let stream = listener.accept().await.unwrap();
+            let (rd, mut wr) = tokio::io::split(stream);
+            let mut br = BufReader::new(rd);
+            let mut line = String::new();
+            br.read_line(&mut line).await.unwrap();
+            wr.write_all(format!("echo:{line}").as_bytes())
+                .await
+                .unwrap();
+            wr.flush().await.unwrap();
+        }
+    });
+
+    // 1. Async client roundtrip
+    let client = connect_local_ipc(&sock).await.unwrap();
+    let (rd, mut wr) = tokio::io::split(client);
+    wr.write_all(b"ping-async\n").await.unwrap();
+    wr.flush().await.unwrap();
+    let mut br = BufReader::new(rd);
+    let mut reply = String::new();
+    br.read_line(&mut reply).await.unwrap();
+    assert_eq!(reply, "echo:ping-async\n");
+
+    // 2. Sync client roundtrip (on blocking thread)
+    let sock_sync = sock.clone();
+    let sync_reply = tokio::task::spawn_blocking(move || {
+        send_request_sync(&sock_sync, "ping-sync\n", Duration::from_secs(2))
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(sync_reply, "echo:ping-sync\n");
+
+    srv.await.unwrap();
 }

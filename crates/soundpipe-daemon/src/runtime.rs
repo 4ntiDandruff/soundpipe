@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
@@ -9,35 +8,28 @@ use std::time::Duration;
 use soundpipe_dsp::meter::LevelMeter;
 use soundpipe_dsp::mixer::MultiSenderMixer;
 use soundpipe_dsp::test_tone::generate_test_tone_blocks;
-use soundpipe_proto::config::default_state_dir;
 use soundpipe_proto::control::DEFAULT_CONTROL_PORT;
 use soundpipe_proto::ipc::{
-    DaemonRole, GainGuardAlert, IpcRequest, IpcResponse, PublicPeer, TelemetryTick, TransportMode,
+    DaemonRole, IpcRequest, IpcResponse, PublicPeer, TelemetryTick, TransportMode,
 };
 use soundpipe_proto::packet::{LAN_PCM_FRAME_SAMPLES, SAMPLE_RATE};
 use tokio::sync::{mpsc, watch, Mutex, Notify};
 use tokio::task::JoinHandle;
 
-use crate::bluez_guard::{
-    extract_bt_mac_from_sink, get_avrcp_volume, set_sink_unity_and_avrcp, set_sink_volume_pct,
-    spawn_bluez_reconnect_guard, switch_bt_profile_sbc_xq,
+use crate::audio_platform::{
+    list_output_sinks, refresh_platform_gain_guard, run_platform_gain_guard_fix,
+    set_sink_unity_and_avrcp, set_sink_volume_pct, spawn_output_guard, start_receiver,
+    start_sender, switch_bt_profile_sbc_xq, validate_target_sink, PlatformReceiverHandle,
 };
 use crate::discovery::{MdnsAdvertiser, MdnsBrowser, MdnsService};
-use crate::gain_guard::{
-    default_easyeffects_config_path, ensure_easyeffects_bypassed, find_node_id_by_name,
-    inspect_client_graph, inspect_receiver_graph, is_easyeffects_output_bypassed,
-    list_sinks_from_pw_dump, restart_easyeffects_user_service, run_pw_dump,
-};
 use crate::net_control::{KeepaliveConfig, ReceiverControlServer, SenderControlClient};
 use crate::net_media::{UdpMediaReceiver, UdpMediaSender};
-use crate::pw_receiver::{validate_target_sink, PwReceiverHandle};
-use crate::pw_sender::{PwSenderHandle, SENDER_NODE_NAME};
 use crate::state::DaemonState;
 
 struct LiveReceiver {
     ctrl: ReceiverControlServer,
     media: UdpMediaReceiver,
-    pw: PwReceiverHandle,
+    pw: PlatformReceiverHandle,
     mdns: Option<MdnsAdvertiser>,
     bluez_cancel: watch::Sender<bool>,
     bluez_task: JoinHandle<()>,
@@ -336,28 +328,22 @@ impl DaemonRuntime {
                 }
             }
             IpcRequest::RunGainGuardFix { action } => self.run_gain_guard_fix(&action).await,
-            IpcRequest::ListSinks => match tokio::task::spawn_blocking(run_pw_dump).await {
-                Ok(Ok(dump)) => IpcResponse::Sinks {
-                    sinks: list_sinks_from_pw_dump(&dump),
-                },
-                Ok(Err(e)) => err_resp("pw_dump_failed", &e.to_string()),
-                Err(e) => err_resp("pw_dump_failed", &e.to_string()),
+            IpcRequest::ListSinks => match list_output_sinks().await {
+                Ok(sinks) => IpcResponse::Sinks { sinks },
+                Err(e) => err_resp("list_sinks_failed", &e.to_string()),
             },
             IpcRequest::SwitchBtSbcXq { device_name } => {
-                match tokio::task::spawn_blocking(move || switch_bt_profile_sbc_xq(&device_name))
-                    .await
-                {
-                    Ok(Ok(true)) => {
+                match switch_bt_profile_sbc_xq(device_name).await {
+                    Ok(true) => {
                         self.refresh_gain_guard().await;
                         IpcResponse::Ok {
                             message: "switched Bluetooth profile to SBC-XQ".into(),
                         }
                     }
-                    Ok(Ok(false)) => err_resp(
+                    Ok(false) => err_resp(
                         "sbc_xq_unavailable",
                         "SBC-XQ profile not available on this device",
                     ),
-                    Ok(Err(e)) => err_resp("bt_switch_failed", &e.to_string()),
                     Err(e) => err_resp("bt_switch_failed", &e.to_string()),
                 }
             }
@@ -423,7 +409,7 @@ impl DaemonRuntime {
             }
         };
 
-        let pw = match PwReceiverHandle::start(effective_sink.clone(), self.state.mixer.clone()) {
+        let pw = match start_receiver(effective_sink.clone(), self.state.mixer.clone()) {
             Ok(h) => h,
             Err(e) => {
                 ctrl.shutdown();
@@ -440,7 +426,7 @@ impl DaemonRuntime {
         .ok();
 
         let (bluez_cancel, bluez_rx) = watch::channel(false);
-        let bluez_task = spawn_bluez_reconnect_guard(self.state.clone(), bluez_rx);
+        let bluez_task = spawn_output_guard(self.state.clone(), bluez_rx);
 
         {
             let mut guard = self.state.inner.write().await;
@@ -539,13 +525,12 @@ impl DaemonRuntime {
         self.stop_sender_inner().await;
 
         let (frame_tx, mut frame_rx) = mpsc::channel::<Vec<f32>>(64);
-        let pw_handle =
-            match PwSenderHandle::start(&peer.name, auto_default, frame_samples, frame_tx) {
-                Ok(h) => h,
-                Err(e) => {
-                    return err_resp("pipewire_failed", &e.to_string());
-                }
-            };
+        let pw_handle = match start_sender(&peer.name, auto_default, frame_samples, frame_tx) {
+            Ok(h) => h,
+            Err(e) => {
+                return err_resp("pipewire_failed", &e.to_string());
+            }
+        };
 
         {
             let mut guard = self.state.inner.write().await;
@@ -946,7 +931,7 @@ impl DaemonRuntime {
         }
 
         let temp_mixer = Arc::new(StdMutex::new(MultiSenderMixer::new(SAMPLE_RATE)));
-        let pw = match PwReceiverHandle::start(output_sink, temp_mixer.clone()) {
+        let pw = match start_receiver(output_sink, temp_mixer.clone()) {
             Ok(h) => h,
             Err(e) => {
                 self.test_tone_active.store(false, Ordering::Release);
@@ -980,84 +965,11 @@ impl DaemonRuntime {
     }
 
     async fn run_gain_guard_fix(&self, action: &str) -> IpcResponse {
-        match action {
-            "bypass_easyeffects" => {
-                let Some(cfg_path) = default_easyeffects_config_path() else {
-                    return IpcResponse::Ok {
-                        message: "EasyEffects not installed".into(),
-                    };
-                };
-                let backup_dir = default_state_dir().join("backups");
-                let res = tokio::task::spawn_blocking(move || {
-                    let changed = ensure_easyeffects_bypassed(&cfg_path, &backup_dir)?;
-                    if changed.is_some() {
-                        restart_easyeffects_user_service();
-                    }
-                    Ok::<Option<std::path::PathBuf>, crate::AudioError>(changed)
-                })
-                .await;
-                match res {
-                    Ok(Ok(Some(backup_path))) => {
-                        self.refresh_gain_guard().await;
-                        IpcResponse::Ok {
-                            message: format!(
-                                "EasyEffects output bypassed (backup: {})",
-                                backup_path.display()
-                            ),
-                        }
-                    }
-                    Ok(Ok(None)) => {
-                        self.refresh_gain_guard().await;
-                        IpcResponse::Ok {
-                            message: "EasyEffects output already bypassed".into(),
-                        }
-                    }
-                    Ok(Err(e)) => err_resp("fix_failed", &e.to_string()),
-                    Err(e) => err_resp("fix_failed", &e.to_string()),
-                }
-            }
-            "lock_unity" => {
-                let sink = self
-                    .state
-                    .inner
-                    .read()
-                    .await
-                    .config
-                    .output_sink
-                    .clone()
-                    .unwrap_or_default();
-                match set_sink_unity_and_avrcp(&sink).await {
-                    Ok(()) => {
-                        self.refresh_gain_guard().await;
-                        IpcResponse::Ok {
-                            message: "Output sink and AVRCP locked to 100%".into(),
-                        }
-                    }
-                    Err(e) => err_resp("fix_failed", &e.to_string()),
-                }
-            }
-            "unmute_sender" => {
-                let _ = tokio::task::spawn_blocking(|| {
-                    if let Ok(dump) = run_pw_dump() {
-                        if let Some(id) = find_node_id_by_name(&dump, SENDER_NODE_NAME) {
-                            let id_s = id.to_string();
-                            let _ = Command::new("wpctl")
-                                .args(["set-mute", &id_s, "0"])
-                                .status();
-                            let _ = Command::new("wpctl")
-                                .args(["set-volume", &id_s, "1.0"])
-                                .status();
-                        }
-                    }
-                })
-                .await;
-                self.refresh_gain_guard().await;
-                IpcResponse::Ok {
-                    message: "Sender sink unmuted and set to 100%".into(),
-                }
-            }
-            _ => err_resp("unknown_action", "unsupported Gain-Guard fix action"),
+        let resp = run_platform_gain_guard_fix(&self.state, action).await;
+        if matches!(resp, IpcResponse::Ok { .. }) {
+            self.refresh_gain_guard().await;
         }
+        resp
     }
 
     pub async fn refresh_gain_guard(&self) {
@@ -1106,116 +1018,14 @@ impl DaemonRuntime {
             return;
         }
 
-        let Ok(Ok(dump)) = tokio::task::spawn_blocking(run_pw_dump).await else {
-            return;
-        };
-
-        match role {
-            DaemonRole::Sender => {
-                // Zero-touch auto-bypass EasyEffects and auto-unmute soundpipe_out without blocking
-                let raw_alerts: Vec<GainGuardAlert> = inspect_client_graph(&dump);
-                let mut remaining = Vec::new();
-                for alert in raw_alerts {
-                    match alert {
-                        GainGuardAlert::DoubleDspDetected { .. } => {
-                            if let Some(cfg_path) = default_easyeffects_config_path() {
-                                if !is_easyeffects_output_bypassed(&cfg_path) {
-                                    let backup_dir = default_state_dir().join("backups");
-                                    let _ = tokio::task::spawn_blocking(move || {
-                                        if let Ok(Some(_)) =
-                                            ensure_easyeffects_bypassed(&cfg_path, &backup_dir)
-                                        {
-                                            restart_easyeffects_user_service();
-                                        }
-                                    })
-                                    .await;
-                                }
-                            }
-                        }
-                        // Respect user dynamic volume & mute on Linux sender sink (never force back to 100%)
-                        GainGuardAlert::ClientVolumeLowOrMuted { .. } => {}
-                        other => remaining.push(other),
-                    }
-                }
-                self.state.inner.write().await.active_alerts = remaining;
-            }
-            DaemonRole::Receiver => {
-                let sink = output_sink.unwrap_or_default();
-                let pre = inspect_receiver_graph(&dump, &sink, None);
-                if !is_receiver_running {
-                    let mut guard = self.state.inner.write().await;
-                    guard.active_alerts.clear();
-                    guard.active_bt_codec = pre.bt_codec;
-                    return;
-                }
-
-                let avrcp = if let Some(mac) = extract_bt_mac_from_sink(&pre.resolved_sink) {
-                    get_avrcp_volume(&mac).await.ok().flatten()
-                } else {
-                    None
-                };
-                let mut info = inspect_receiver_graph(&dump, &sink, avrcp);
-                let mut auto_healed = false;
-                if lock_unity
-                    && info
-                        .alerts
-                        .iter()
-                        .any(|a| matches!(a, GainGuardAlert::OutputVolumeLow { .. }))
-                    && set_sink_unity_and_avrcp(&sink).await.is_ok()
-                {
-                    auto_healed = true;
-                }
-                for alert in &info.alerts {
-                    if let GainGuardAlert::BluetoothSuboptimalCodec { device_name, .. } = alert {
-                        let dev = device_name.clone();
-                        if tokio::task::spawn_blocking(move || switch_bt_profile_sbc_xq(&dev))
-                            .await
-                            .ok()
-                            .and_then(Result::ok)
-                            .unwrap_or(false)
-                        {
-                            auto_healed = true;
-                        }
-                    }
-                }
-                if auto_healed {
-                    if let Ok(Ok(fresh_dump)) = tokio::task::spawn_blocking(run_pw_dump).await {
-                        let fresh_pre = inspect_receiver_graph(&fresh_dump, &sink, None);
-                        let fresh_avrcp =
-                            if let Some(mac) = extract_bt_mac_from_sink(&fresh_pre.resolved_sink) {
-                                get_avrcp_volume(&mac).await.ok().flatten()
-                            } else {
-                                None
-                            };
-                        info = inspect_receiver_graph(&fresh_dump, &sink, fresh_avrcp);
-                    }
-                }
-                let alerts = if lock_unity {
-                    info.alerts
-                } else {
-                    info.alerts
-                        .into_iter()
-                        .filter(|a| !matches!(a, GainGuardAlert::OutputVolumeLow { .. }))
-                        .collect()
-                };
-                let cur_vol = if info.muted {
-                    0
-                } else {
-                    info.volume_pct.min(100)
-                };
-                let changed = {
-                    let mut guard = self.state.inner.write().await;
-                    guard.active_alerts = alerts;
-                    guard.active_bt_codec = info.bt_codec;
-                    let prev = guard.output_volume_pct;
-                    guard.output_volume_pct = cur_vol;
-                    prev != cur_vol
-                };
-                if changed {
-                    let _ = self.state.output_volume_tx.send(cur_vol);
-                }
-            }
-        }
+        refresh_platform_gain_guard(
+            &self.state,
+            role,
+            output_sink,
+            is_receiver_running,
+            lock_unity,
+        )
+        .await;
     }
 
     pub async fn shutdown(&self) {

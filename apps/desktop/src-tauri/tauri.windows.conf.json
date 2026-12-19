@@ -1,0 +1,18 @@
+{
+  "build": {
+    "beforeBuildCommand": "cargo build --release -p soundpipe-daemon -p soundpipe-ctl && python ui/scripts/check_ui.py"
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "resources": {
+      "../../../target/release/soundpiped.exe": "soundpiped.exe",
+      "../../../target/release/soundpipe-ctl.exe": "soundpipe-ctl.exe"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "../../../packaging/windows/nsis-hooks.nsh"
+      }
+    }
+  }
+}

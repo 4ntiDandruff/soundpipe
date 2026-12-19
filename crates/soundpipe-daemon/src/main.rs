@@ -4,7 +4,7 @@ use soundpipe_daemon::ipc_server::IpcServerHandle;
 use soundpipe_daemon::runtime::DaemonRuntime;
 use soundpipe_daemon::state::DaemonState;
 use soundpipe_proto::config::{default_config_dir, default_socket_path};
-use tokio::net::UnixStream;
+use soundpipe_proto::ipc_transport::connect_local_ipc;
 use tokio::sync::watch;
 
 struct DaemonArgs {
@@ -53,7 +53,7 @@ async fn main() {
         }
     };
 
-    if args.socket_path.exists() && UnixStream::connect(&args.socket_path).await.is_ok() {
+    if connect_local_ipc(&args.socket_path).await.is_ok() {
         eprintln!(
             "soundpiped: another instance is already listening on {}",
             args.socket_path.display()
@@ -140,9 +140,16 @@ async fn main() {
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = async {
-            if let Some(ref mut s) = sigterm {
-                s.recv().await;
-            } else {
+            #[cfg(unix)]
+            {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            }
+            #[cfg(not(unix))]
+            {
                 std::future::pending::<()>().await;
             }
         } => {}
