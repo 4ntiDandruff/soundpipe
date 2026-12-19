@@ -46,6 +46,8 @@ pub enum ControlMsg {
         frame_ms: u16,
         target_jitter_ms: u16,
         bitrate_kbps: u16,
+        #[serde(default)]
+        is_mic: bool,
     },
     StreamReady {
         sender_id: u32,
@@ -61,9 +63,14 @@ pub enum ControlMsg {
     SetOutputVolume {
         volume_pct: u8,
     },
+    SetOutputMute {
+        muted: bool,
+    },
     GetOutputVolume,
     OutputVolumeChanged {
         volume_pct: u8,
+        #[serde(default)]
+        muted: bool,
     },
     Error {
         code: String,

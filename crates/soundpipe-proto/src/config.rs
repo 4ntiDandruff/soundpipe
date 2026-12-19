@@ -29,6 +29,8 @@ pub struct AppConfig {
     pub wan_bitrate_kbps: u16,
     pub ui_theme: UiTheme,
     pub ui_lang: UiLang,
+    pub auto_ducking_enabled: bool,
+    pub panic_mute_hotkey_enabled: bool,
 }
 
 impl Default for AppConfig {
@@ -48,6 +50,8 @@ impl Default for AppConfig {
             wan_bitrate_kbps: 160,
             ui_theme: UiTheme::Dark,
             ui_lang: UiLang::En,
+            auto_ducking_enabled: true,
+            panic_mute_hotkey_enabled: true,
         }
     }
 }

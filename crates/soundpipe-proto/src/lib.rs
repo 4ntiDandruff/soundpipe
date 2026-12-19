@@ -6,6 +6,7 @@ pub mod ipc_transport;
 pub mod net_opt;
 pub mod packet;
 pub mod pairing;
+pub mod qr;
 
 use thiserror::Error;
 
@@ -35,4 +36,6 @@ pub enum ProtoError {
     TomlDe(#[from] toml::de::Error),
     #[error("toml encode error: {0}")]
     TomlSer(#[from] toml::ser::Error),
+    #[error("qr encode error: {0}")]
+    QrEncode(String),
 }

@@ -20,6 +20,7 @@ rand.workspace = true
 hex.workspace = true
 uuid.workspace = true
 tokio.workspace = true
+qrcodegen = "1.8"
 
 [dev-dependencies]
 tempfile = "3"

@@ -140,6 +140,8 @@ pub struct TelemetryTick {
     pub active_bt_codec: Option<String>,
     #[serde(default = "default_output_volume_pct")]
     pub output_volume_pct: u8,
+    #[serde(default)]
+    pub output_muted: bool,
     pub senders: Vec<SenderTelemetry>,
     pub alerts: Vec<GainGuardAlert>,
 }
@@ -163,6 +165,7 @@ impl Default for TelemetryTick {
             packet_loss_pct: 0.0,
             active_bt_codec: None,
             output_volume_pct: 100,
+            output_muted: false,
             senders: Vec::new(),
             alerts: Vec::new(),
         }
@@ -178,6 +181,10 @@ pub struct PairingStatus {
     pub active: bool,
     pub pin: Option<String>,
     pub expires_in_secs: u64,
+    #[serde(default)]
+    pub qr_svg: Option<String>,
+    #[serde(default)]
+    pub pair_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -254,6 +261,10 @@ pub enum IpcRequest {
     SetOutputVolume {
         volume_pct: u8,
     },
+    SetOutputMute {
+        muted: bool,
+    },
+    ToggleOutputMute,
     RevokePeer {
         peer_id: String,
     },
@@ -277,7 +288,14 @@ pub enum IpcRequest {
 pub enum IpcResponse {
     State(Box<DaemonStateSnapshot>),
     Ok { message: String },
-    PairingStarted { pin: String, expires_in_secs: u64 },
+    PairingStarted {
+        pin: String,
+        expires_in_secs: u64,
+        #[serde(default)]
+        qr_svg: Option<String>,
+        #[serde(default)]
+        pair_uri: Option<String>,
+    },
     Paired { peer: PublicPeer },
     Sinks { sinks: Vec<SinkInfo> },
     Telemetry(Box<TelemetryTick>),

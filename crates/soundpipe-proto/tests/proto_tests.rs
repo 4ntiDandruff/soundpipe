@@ -295,3 +295,60 @@ async fn test_local_ipc_transport_async_and_sync_roundtrip() {
 
     srv.await.unwrap();
 }
+
+
+#[test]
+fn test_pairing_uri_roundtrip_and_invalid_rejection() {
+    use soundpipe_proto::qr::{encode_pairing_uri, parse_pairing_uri, render_qr_svg};
+
+    let uri = encode_pairing_uri("192.0.2.10:47100", "482913");
+    assert_eq!(
+        parse_pairing_uri(&uri),
+        Some(("192.0.2.10:47100".into(), "482913".into()))
+    );
+    assert_eq!(parse_pairing_uri("https://example.com"), None);
+    assert_eq!(
+        parse_pairing_uri("soundpipe://pair?addr=192.0.2.10:47100&pin=abc"),
+        None
+    );
+    assert_eq!(
+        parse_pairing_uri("soundpipe://pair?addr=&pin=482913"),
+        None
+    );
+    let svg = render_qr_svg(&uri).unwrap();
+    assert!(
+        svg.starts_with("<svg ") && svg.contains("<path ") && !svg.contains("stroke="),
+        "unexpected svg: {svg}"
+    );
+}
+
+#[test]
+fn test_v030_control_and_config_backward_compat_defaults() {
+    let legacy_vol = r#"{"type":"output_volume_changed","volume_pct":75}"#;
+    let msg: ControlMsg = serde_json::from_str(legacy_vol).unwrap();
+    assert_eq!(
+        msg,
+        ControlMsg::OutputVolumeChanged {
+            volume_pct: 75,
+            muted: false
+        }
+    );
+
+    let legacy_open = r#"{"type":"stream_open","direction":"playback","mode":"lan_pcm","sample_rate":48000,"channels":2,"frame_ms":5,"target_jitter_ms":25,"bitrate_kbps":160}"#;
+    let open_msg: ControlMsg = serde_json::from_str(legacy_open).unwrap();
+    match open_msg {
+        ControlMsg::StreamOpen { is_mic, .. } => assert!(!is_mic),
+        other => panic!("unexpected variant: {other:?}"),
+    }
+
+    let mute_wire = serde_json::to_string(&ControlMsg::SetOutputMute { muted: true }).unwrap();
+    let mute_decoded: ControlMsg = serde_json::from_str(&mute_wire).unwrap();
+    assert_eq!(mute_decoded, ControlMsg::SetOutputMute { muted: true });
+
+    let legacy_cfg: AppConfig = toml::from_str(r#"device_name = "old-node""#).unwrap();
+    assert!(legacy_cfg.auto_ducking_enabled);
+    assert!(legacy_cfg.panic_mute_hotkey_enabled);
+
+    let tick = soundpipe_proto::ipc::TelemetryTick::default();
+    assert!(!tick.output_muted);
+}
