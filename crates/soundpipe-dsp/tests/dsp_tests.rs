@@ -597,3 +597,132 @@ fn test_jitter_buffer_reprimes_cleanly_after_idle_notification_burst() {
         "notification burst must have zero glitch discontinuities, got max_step={max_step}"
     );
 }
+
+
+#[test]
+fn test_master_panic_mute_slew_ramps_5ms_without_step_pop() {
+    let mut mixer = MultiSenderMixer::new(SR);
+    mixer.upsert_sender(1, 15);
+    mixer.set_trim(1, 1.0);
+
+    let dc_block = vec![0.8f32; LAN_PCM_FRAME_SAMPLES * 2];
+    let mut out = vec![0.0f32; LAN_PCM_FRAME_SAMPLES * 2];
+
+    for seq in 0..10u32 {
+        mixer.push_audio(1, seq, &dc_block);
+        mixer.mix_block(&mut out);
+    }
+    assert!(!mixer.is_master_muted());
+    let last_before_mute = out[out.len() - 2];
+    assert!(last_before_mute > 0.7, "expected active signal, got {last_before_mute}");
+
+    // Master mute must slew smoothly over 5 ms to 0.0 without step pop
+    mixer.set_master_muted(true);
+    assert!(mixer.is_master_muted());
+    let mut prev = last_before_mute;
+    let mut max_step = 0.0f32;
+    for seq in 10..13u32 {
+        mixer.push_audio(1, seq, &dc_block);
+        mixer.mix_block(&mut out);
+        for frame in out.as_chunks::<2>().0 {
+            max_step = max_step.max((frame[0] - prev).abs());
+            prev = frame[0];
+        }
+    }
+    assert!(max_step <= 0.02, "step pop on master mute: max_step={max_step:.4}");
+    assert!(prev.abs() < 1e-5, "must settle to silence, got {prev}");
+
+    // Unmute must ramp smoothly back to unity within 10 ms without discontinuity
+    mixer.set_master_muted(false);
+    assert!(!mixer.is_master_muted());
+    let mut max_unmute_step = 0.0f32;
+    for seq in 13..16u32 {
+        mixer.push_audio(1, seq, &dc_block);
+        mixer.mix_block(&mut out);
+        for frame in out.as_chunks::<2>().0 {
+            max_unmute_step = max_unmute_step.max((frame[0] - prev).abs());
+            prev = frame[0];
+        }
+    }
+    assert!(
+        max_unmute_step <= 0.02,
+        "step pop on master unmute: max_unmute_step={max_unmute_step:.4}"
+    );
+    assert!(
+        prev > 0.7,
+        "must restore full level after unmute ramp, got {prev}"
+    );
+}
+
+#[test]
+fn test_mic_auto_ducking_reduces_music_12db_and_holds_700ms() {
+    let mut mixer = MultiSenderMixer::new(SR);
+    mixer.set_ducking_enabled(true);
+    mixer.upsert_sender(1, 15); // Music sender
+    mixer.upsert_sender(2, 15); // Mic sender
+    mixer.set_sender_is_mic(2, true);
+    mixer.set_trim(1, 1.0);
+    mixer.set_trim(2, 1.0);
+
+    let frames = LAN_PCM_FRAME_SAMPLES; // 240 frames = 5 ms
+    let silence = vec![0.0f32; frames * 2];
+    let mut out = vec![0.0f32; frames * 2];
+    let mut seq = 0u32;
+
+    // 1. Prime music alone (-6 dBFS ~ 0.501 peak, ~0.354 RMS)
+    for _ in 0..12 {
+        let music = gen_sine_stereo(440.0, 0.5, seq as usize * frames, frames);
+        mixer.push_audio(1, seq, &music);
+        mixer.push_audio(2, seq, &silence);
+        mixer.mix_block(&mut out);
+        seq += 1;
+    }
+    let baseline_rms_db = rms_dbfs(&out);
+    assert!(
+        (baseline_rms_db - (-9.0)).abs() < 1.0,
+        "unexpected baseline music RMS: {baseline_rms_db:.2} dBFS"
+    );
+
+    // 2. Mic speaks for 60 ms (-18 dBFS ~ 0.125 amp), then 1 silent block so we measure pure music level
+    for _ in 0..12 {
+        let music = gen_sine_stereo(440.0, 0.5, seq as usize * frames, frames);
+        let mic = gen_sine_stereo(1200.0, 0.18, seq as usize * frames, frames);
+        mixer.push_audio(1, seq, &music);
+        mixer.push_audio(2, seq, &mic);
+        mixer.mix_block(&mut out);
+        seq += 1;
+    }
+
+    // 3. During 500 ms silence gap (100 blocks x 5 ms), music must stay ducked (~-12 dB below baseline)
+    let mut ducked_rms_db = 0.0f32;
+    for idx in 0..100 {
+        let music = gen_sine_stereo(440.0, 0.5, seq as usize * frames, frames);
+        mixer.push_audio(1, seq, &music);
+        mixer.push_audio(2, seq, &silence);
+        mixer.mix_block(&mut out);
+        seq += 1;
+        if idx == 10 || idx == 95 {
+            ducked_rms_db = rms_dbfs(&out);
+            let drop_db = baseline_rms_db - ducked_rms_db;
+            assert!(
+                (drop_db - 12.0).abs() < 1.2,
+                "at silence idx={idx}, expected ~12 dB ducking, got drop={drop_db:.2} dB (baseline={baseline_rms_db:.2}, ducked={ducked_rms_db:.2})"
+            );
+        }
+    }
+    assert!(ducked_rms_db < baseline_rms_db - 10.5);
+
+    // 4. Continue silence another 700 ms (total 1200 ms > 700 ms hold + 300 ms release): music must smoothly return to 0 dB
+    for _ in 0..140 {
+        let music = gen_sine_stereo(440.0, 0.5, seq as usize * frames, frames);
+        mixer.push_audio(1, seq, &music);
+        mixer.push_audio(2, seq, &silence);
+        mixer.mix_block(&mut out);
+        seq += 1;
+    }
+    let restored_rms_db = rms_dbfs(&out);
+    assert!(
+        (restored_rms_db - baseline_rms_db).abs() < 0.6,
+        "music must restore to baseline after hold+release: baseline={baseline_rms_db:.2}, restored={restored_rms_db:.2}"
+    );
+}
