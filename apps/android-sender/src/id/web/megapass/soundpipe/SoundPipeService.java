@@ -6,8 +6,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
 import android.media.VolumeProvider;
@@ -38,6 +40,8 @@ public final class SoundPipeService extends Service {
             "id.web.megapass.soundpipe.ACTION_SWITCH_TRANSPORT";
     public static final String ACTION_SWITCH_PEER = "id.web.megapass.soundpipe.ACTION_SWITCH_PEER";
     public static final String ACTION_SET_VOLUME = "id.web.megapass.soundpipe.ACTION_SET_VOLUME";
+    public static final String ACTION_VOL_UP = "id.web.megapass.soundpipe.ACTION_VOL_UP";
+    public static final String ACTION_VOL_DOWN = "id.web.megapass.soundpipe.ACTION_VOL_DOWN";
 
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_VOLUME_PCT = "volume_pct";
@@ -73,6 +77,9 @@ public final class SoundPipeService extends Service {
     private MediaProjection.Callback projectionCallback;
     private MediaSession mediaSession;
     private RemoteVolumeProvider remoteVolumeProvider;
+    private VolumeGuardReceiver volumeGuardReceiver;
+    private boolean volumeGuardRegistered = false;
+    private volatile long lastMuteEnforceMs = 0L;
     private int savedPhoneMediaVolume = -1;
     private boolean phoneSpeakerMutedByUs = false;
 
@@ -137,11 +144,31 @@ public final class SoundPipeService extends Service {
                 Log.w(TAG, "RemoteVolumeProvider update warning", e);
             }
         }
+        if (streaming) {
+            try {
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                if (nm != null) {
+                    nm.notify(NOTIF_ID, buildNotification(activePeerName, activeSourceMode));
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Notification volume update warning", e);
+            }
+        }
         notifyStateChanged();
     }
 
     public void adjustVolumeByStep(int delta) {
         applyVolumePct(this.activeVolumePct + delta, true);
+    }
+
+    public int readPhoneMediaVolumePct() {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return activeVolumePct;
+        if (am.isStreamMute(AudioManager.STREAM_MUSIC)) return 0;
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (max <= 0) return 100;
+        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        return Math.max(0, Math.min(100, Math.round((cur * 100.0f) / max)));
     }
 
     public void syncAutoMutePhoneSetting() {
@@ -167,6 +194,7 @@ public final class SoundPipeService extends Service {
             }
             // Set STREAM_MUSIC index to 0 (silences phone speaker while AudioPlaybackCapture
             // continues receiving full-scale pre-volume PCM).
+            lastMuteEnforceMs = System.currentTimeMillis();
             am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
         } catch (Exception e) {
             Log.w(TAG, "Auto-mute phone speaker warning", e);
@@ -232,6 +260,62 @@ public final class SoundPipeService extends Service {
         activeVolumePct = peerStore.getVolumePct();
         scheduler = Executors.newSingleThreadScheduledExecutor();
         ensureChannel();
+        registerVolumeGuard();
+    }
+
+    private void registerVolumeGuard() {
+        if (volumeGuardRegistered) return;
+        volumeGuardReceiver = new VolumeGuardReceiver(this);
+        IntentFilter filter = new IntentFilter();
+        filter.addAction("android.media.VOLUME_CHANGED_ACTION");
+        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(volumeGuardReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(volumeGuardReceiver, filter);
+            }
+            volumeGuardRegistered = true;
+        } catch (Exception e) {
+            Log.w(TAG, "Volume guard register warning", e);
+        }
+    }
+
+    private void unregisterVolumeGuard() {
+        if (!volumeGuardRegistered || volumeGuardReceiver == null) return;
+        try {
+            unregisterReceiver(volumeGuardReceiver);
+        } catch (Exception e) {
+            Log.w(TAG, "Volume guard unregister warning", e);
+        }
+        volumeGuardRegistered = false;
+        volumeGuardReceiver = null;
+    }
+
+    void handleSystemVolumeBroadcast() {
+        if (!streaming || !"media".equals(activeSourceMode) || peerStore == null) {
+            return;
+        }
+        if (peerStore.getAutoMutePhone()) {
+            // Anti-leak guard: if YouTube or a hardware volume tap raises STREAM_MUSIC above 0,
+            // immediately re-silence the phone speaker so audio never leaks double.
+            long now = System.currentTimeMillis();
+            if (now - lastMuteEnforceMs < 120L) {
+                return;
+            }
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) {
+                lastMuteEnforceMs = now;
+                try {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+                } catch (Exception e) {
+                    Log.w(TAG, "Anti-leak mute warning", e);
+                }
+            }
+        } else {
+            // Manual/dummy-jack mode: phone hardware volume buttons drive SoundPipe gain dynamically
+            applyVolumePct(readPhoneMediaVolumePct(), false);
+        }
     }
 
     @Override
@@ -267,6 +351,14 @@ public final class SoundPipeService extends Service {
         if (ACTION_SET_VOLUME.equals(action)) {
             int pct = intent.getIntExtra(EXTRA_VOLUME_PCT, activeVolumePct);
             applyVolumePct(pct, true);
+            return START_STICKY;
+        }
+        if (ACTION_VOL_UP.equals(action)) {
+            adjustVolumeByStep(15);
+            return START_STICKY;
+        }
+        if (ACTION_VOL_DOWN.equals(action)) {
+            adjustVolumeByStep(-15);
             return START_STICKY;
         }
         if (ACTION_START.equals(action)) {
@@ -668,13 +760,27 @@ public final class SoundPipeService extends Service {
                 PendingIntent.getService(
                         this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
+        Intent volDownIntent = new Intent(this, SoundPipeService.class);
+        volDownIntent.setAction(ACTION_VOL_DOWN);
+        PendingIntent volDownPi =
+                PendingIntent.getService(
+                        this, 2, volDownIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Intent volUpIntent = new Intent(this, SoundPipeService.class);
+        volUpIntent.setAction(ACTION_VOL_UP);
+        PendingIntent volUpPi =
+                PendingIntent.getService(
+                        this, 3, volUpIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
         String srcLabel = "mic".equals(sourceMode) ? "Mic" : "Media";
         return new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_soundpipe)
-                .setContentTitle("SoundPipe Sender")
+                .setContentTitle("SoundPipe · Vol " + activeVolumePct + "%")
                 .setContentText("Streaming " + srcLabel + " to " + peerName)
                 .setOngoing(true)
                 .setContentIntent(openPi)
+                .addAction(new Notification.Action.Builder(null, "Vol -", volDownPi).build())
+                .addAction(new Notification.Action.Builder(null, "Vol +", volUpPi).build())
                 .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build())
                 .build();
     }
@@ -695,6 +801,7 @@ public final class SoundPipeService extends Service {
 
     @Override
     public void onDestroy() {
+        unregisterVolumeGuard();
         synchronized (lock) {
             stopCaptureAndSessionLocked(true);
             releaseLocks();
@@ -706,6 +813,19 @@ public final class SoundPipeService extends Service {
             activeInstance = null;
         }
         super.onDestroy();
+    }
+
+    private static final class VolumeGuardReceiver extends BroadcastReceiver {
+        private final SoundPipeService service;
+
+        VolumeGuardReceiver(SoundPipeService service) {
+            this.service = service;
+        }
+
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            service.handleSystemVolumeBroadcast();
+        }
     }
 
     private static final class RemoteVolumeProvider extends VolumeProvider {
