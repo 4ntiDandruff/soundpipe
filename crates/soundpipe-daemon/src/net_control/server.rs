@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 
 use super::pair_server::handle_pair_server;
 use super::{decode_fixed_32, now_ms, KeepaliveConfig};
+use crate::bluez_guard::{read_sink_volume_pct, set_sink_volume_pct};
 use crate::net_media::ReceiverMediaSession;
 use crate::state::{ActiveSenderMeta, DaemonState};
 use crate::DaemonError;
@@ -228,6 +229,26 @@ async fn handle_auth_and_session(
     let open_msg = tokio::time::timeout(Duration::from_secs(10), read_frame(stream))
         .await
         .map_err(|_| DaemonError::Auth("stream_open timeout".into()))??;
+    match open_msg {
+        ControlMsg::GetOutputVolume => {
+            let cur = read_current_output_volume(state).await;
+            let _ = write_frame(stream, &ControlMsg::OutputVolumeChanged { volume_pct: cur }).await;
+            return Ok(());
+        }
+        ControlMsg::SetOutputVolume { volume_pct } => {
+            let clamped = apply_remote_output_volume(state, volume_pct).await;
+            let _ = write_frame(
+                stream,
+                &ControlMsg::OutputVolumeChanged {
+                    volume_pct: clamped,
+                },
+            )
+            .await;
+            return Ok(());
+        }
+        _ => {}
+    }
+
     let ControlMsg::StreamOpen {
         direction,
         mode,
@@ -336,7 +357,19 @@ async fn handle_auth_and_session(
         return ready_res.map_err(DaemonError::from);
     }
 
-    // Keepalive loop: tears down session cleanly on EOF, timeout, peer revocation, or server stop
+    // Push initial server output volume so connected sender UIs sync immediately
+    let initial_vol = read_current_output_volume(state).await;
+    let mut vol_rx = state.output_volume_tx.subscribe();
+    let _ = vol_rx.borrow_and_update();
+    let _ = write_frame(
+        stream,
+        &ControlMsg::OutputVolumeChanged {
+            volume_pct: initial_vol,
+        },
+    )
+    .await;
+
+    // Keepalive & remote volume control loop
     let mut ticker = tokio::time::interval(keepalive.ping_interval);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_seen = Instant::now();
@@ -352,6 +385,22 @@ async fn handle_auth_and_session(
             _ = sess_cancel_rx.changed() => {
                 if *sess_cancel_rx.borrow() {
                     break;
+                }
+            }
+            res = vol_rx.changed() => {
+                if res.is_ok() {
+                    let latest_vol = *vol_rx.borrow_and_update();
+                    if write_frame(
+                        stream,
+                        &ControlMsg::OutputVolumeChanged {
+                            volume_pct: latest_vol,
+                        },
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
                 }
             }
             _ = ticker.tick() => {
@@ -372,6 +421,32 @@ async fn handle_auth_and_session(
                     }
                     Ok(ControlMsg::Pong { .. }) => {
                         last_seen = Instant::now();
+                    }
+                    Ok(ControlMsg::GetOutputVolume) => {
+                        last_seen = Instant::now();
+                        let cur = read_current_output_volume(state).await;
+                        if write_frame(stream, &ControlMsg::OutputVolumeChanged { volume_pct: cur })
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Ok(ControlMsg::SetOutputVolume { volume_pct }) => {
+                        last_seen = Instant::now();
+                        let clamped = apply_remote_output_volume(state, volume_pct).await;
+                        let _ = vol_rx.borrow_and_update();
+                        if write_frame(
+                            stream,
+                            &ControlMsg::OutputVolumeChanged {
+                                volume_pct: clamped,
+                            },
+                        )
+                        .await
+                        .is_err()
+                        {
+                            break;
+                        }
                     }
                     Ok(_) => {
                         last_seen = Instant::now();
@@ -395,4 +470,39 @@ async fn handle_auth_and_session(
         .remove_sender(sender_id);
     state.inner.write().await.active_senders.remove(&sender_id);
     Ok(())
+}
+
+async fn read_current_output_volume(state: &DaemonState) -> u8 {
+    let (running, sink) = {
+        let guard = state.inner.read().await;
+        (
+            guard.receiver_running,
+            guard.config.output_sink.clone().unwrap_or_default(),
+        )
+    };
+    if running {
+        if let Ok(live) = read_sink_volume_pct(&sink).await {
+            state.publish_output_volume(live).await;
+            return live;
+        }
+    }
+    state.current_output_volume().await
+}
+
+async fn apply_remote_output_volume(state: &DaemonState, volume_pct: u8) -> u8 {
+    let clamped = volume_pct.min(100);
+    let (running, sink) = {
+        let guard = state.inner.read().await;
+        (
+            guard.receiver_running,
+            guard.config.output_sink.clone().unwrap_or_default(),
+        )
+    };
+    let final_pct = if running {
+        set_sink_volume_pct(&sink, clamped).await.unwrap_or(clamped)
+    } else {
+        clamped
+    };
+    state.publish_output_volume(final_pct).await;
+    final_pct
 }

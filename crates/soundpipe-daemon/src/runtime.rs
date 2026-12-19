@@ -245,7 +245,7 @@ impl DaemonRuntime {
                     .unwrap_or_default();
                 match set_sink_volume_pct(&sink, volume_pct).await {
                     Ok(clamped) => {
-                        self.state.inner.write().await.output_volume_pct = clamped;
+                        self.state.publish_output_volume(clamped).await;
                         IpcResponse::Ok {
                             message: format!("output volume set to {clamped}%"),
                         }
@@ -1027,10 +1027,22 @@ impl DaemonRuntime {
                         .filter(|a| !matches!(a, GainGuardAlert::OutputVolumeLow { .. }))
                         .collect()
                 };
-                let mut guard = self.state.inner.write().await;
-                guard.active_alerts = alerts;
-                guard.active_bt_codec = info.bt_codec;
-                guard.output_volume_pct = if info.muted { 0 } else { info.volume_pct };
+                let cur_vol = if info.muted {
+                    0
+                } else {
+                    info.volume_pct.min(100)
+                };
+                let changed = {
+                    let mut guard = self.state.inner.write().await;
+                    guard.active_alerts = alerts;
+                    guard.active_bt_codec = info.bt_codec;
+                    let prev = guard.output_volume_pct;
+                    guard.output_volume_pct = cur_vol;
+                    prev != cur_vol
+                };
+                if changed {
+                    let _ = self.state.output_volume_tx.send(cur_vol);
+                }
             }
         }
     }

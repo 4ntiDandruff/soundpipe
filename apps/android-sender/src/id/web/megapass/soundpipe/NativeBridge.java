@@ -14,6 +14,13 @@ public final class NativeBridge {
 
     public static native void nativeStopSession(long handle);
 
+    public static native void nativeSetRemoteOutputVolume(long handle, int volumePct);
+
+    public static native String nativeSetRemoteOutputVolumeStandalone(
+            String peerJson, int volumePct);
+
+    public static native String nativeGetRemoteOutputVolumeStandalone(String peerJson);
+
     public static native void nativeSetGain(long handle, float gain);
 
     public static native int nativePushPcm16(

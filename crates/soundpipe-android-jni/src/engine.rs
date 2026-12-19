@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +16,9 @@ pub use crate::accumulator::FrameAccumulator;
 pub use crate::pairing_client::{
     frame_samples_for_mode, pair_with_receiver_sync, parse_host_port, parse_transport_mode,
 };
-use crate::session_client::{open_control_session, UdpPusher};
+use crate::session_client::{
+    open_control_session, send_standalone_volume_cmd, UdpPusher, VolumeSync,
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AndroidTelemetry {
@@ -28,6 +30,7 @@ pub struct AndroidTelemetry {
     pub clipped_samples: u64,
     pub frames_sent: u64,
     pub latency_ms: f32,
+    pub server_volume_pct: Option<u8>,
     pub last_error: Option<String>,
 }
 
@@ -42,6 +45,7 @@ impl Default for AndroidTelemetry {
             clipped_samples: 0,
             frames_sent: 0,
             latency_ms: 0.0,
+            server_volume_pct: None,
             last_error: None,
         }
     }
@@ -56,6 +60,8 @@ pub struct SenderEngine {
     test_notify: Arc<Notify>,
     telemetry: Arc<Mutex<AndroidTelemetry>>,
     target_gain_bits: Arc<AtomicU32>,
+    remote_vol_tx: watch::Sender<Option<u8>>,
+    server_vol: Arc<AtomicI16>,
     cancel_tx: watch::Sender<bool>,
 }
 
@@ -84,11 +90,14 @@ impl SenderEngine {
             ..AndroidTelemetry::default()
         }));
         let target_gain_bits = Arc::new(AtomicU32::new(1.0f32.to_bits()));
+        let (remote_vol_tx, remote_vol_rx) = watch::channel::<Option<u8>>(None);
+        let server_vol = Arc::new(AtomicI16::new(-1));
 
         let overlay_bg = Arc::clone(&test_overlay);
         let notify_bg = Arc::clone(&test_notify);
         let telem_bg = Arc::clone(&telemetry);
         let gain_bg = Arc::clone(&target_gain_bits);
+        let server_vol_bg = Arc::clone(&server_vol);
 
         runtime.spawn(async move {
             let mut backoff = Duration::from_secs(1);
@@ -106,6 +115,10 @@ impl SenderEngine {
                     jitter_ms,
                     bitrate_kbps,
                     cancel_rx.clone(),
+                    VolumeSync {
+                        out_vol_rx: remote_vol_rx.clone(),
+                        server_vol_out: Arc::clone(&server_vol_bg),
+                    },
                 )
                 .await
                 {
@@ -270,8 +283,16 @@ impl SenderEngine {
             test_notify,
             telemetry,
             target_gain_bits,
+            remote_vol_tx,
+            server_vol,
             cancel_tx,
         })
+    }
+
+    pub fn set_remote_output_volume(&self, volume_pct: u8) {
+        let clamped = volume_pct.min(100);
+        self.server_vol.store(i16::from(clamped), Ordering::Relaxed);
+        let _ = self.remote_vol_tx.send(Some(clamped));
     }
 
     pub fn set_gain(&self, linear_gain: f32) {
@@ -314,7 +335,14 @@ impl SenderEngine {
     }
 
     pub fn telemetry(&self) -> AndroidTelemetry {
-        self.telemetry.lock().map(|t| t.clone()).unwrap_or_default()
+        let mut t = self.telemetry.lock().map(|g| g.clone()).unwrap_or_default();
+        let sv = self.server_vol.load(Ordering::Relaxed);
+        t.server_volume_pct = if (0..=100).contains(&sv) {
+            Some(sv as u8)
+        } else {
+            None
+        };
+        t
     }
 
     pub fn stop(&self) {
@@ -351,8 +379,21 @@ pub fn play_standalone_test_tone_sync(
 
     rt.block_on(async move {
         let (_cancel_tx, cancel_rx) = watch::channel(false);
-        let sess =
-            open_control_session(addr, &peer, mode, jitter_ms, bitrate_kbps, cancel_rx).await?;
+        let (_vol_tx, vol_rx) = watch::channel::<Option<u8>>(None);
+        let srv_vol = Arc::new(AtomicI16::new(-1));
+        let sess = open_control_session(
+            addr,
+            &peer,
+            mode,
+            jitter_ms,
+            bitrate_kbps,
+            cancel_rx,
+            VolumeSync {
+                out_vol_rx: vol_rx,
+                server_vol_out: srv_vol,
+            },
+        )
+        .await?;
         let mut udp = UdpPusher::new(&sess, mode, u32::from(bitrate_kbps)).await?;
         let mut blocks = generate_test_tone_blocks(SAMPLE_RATE, frame_samples);
         let silence = vec![0.0f32; frame_samples * 2];
@@ -399,4 +440,26 @@ fn apply_slewed_gain(
         frame[0] *= g;
         frame[1] *= g;
     }
+}
+
+pub fn set_remote_output_volume_sync(peer: PeerRecord, volume_pct: u8) -> Result<u8, String> {
+    let addr = parse_host_port(&format!("{}:{}", peer.last_addr, peer.control_port))?;
+    let rt = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("runtime init failed: {e}"))?;
+    rt.block_on(send_standalone_volume_cmd(
+        addr,
+        &peer,
+        Some(volume_pct.min(100)),
+    ))
+}
+
+pub fn get_remote_output_volume_sync(peer: PeerRecord) -> Result<u8, String> {
+    let addr = parse_host_port(&format!("{}:{}", peer.last_addr, peer.control_port))?;
+    let rt = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("runtime init failed: {e}"))?;
+    rt.block_on(send_standalone_volume_cmd(addr, &peer, None))
 }

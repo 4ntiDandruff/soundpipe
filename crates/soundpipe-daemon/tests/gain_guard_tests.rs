@@ -316,3 +316,63 @@ fn test_ensure_easyeffects_bypassed_is_idempotent_without_duplicate_backups() {
         "expected exactly 1 backup file, not duplicate spam"
     );
 }
+
+#[test]
+fn test_receiver_gain_guard_reads_pipewire_16_bluez_device_route_volume() {
+    let pw_dump = r#"[
+        {
+            "id": 101,
+            "type": "PipeWire:Interface:Device",
+            "info": {
+                "props": {
+                    "device.name": "bluez_card.AA_BB_CC_DD_EE_FF"
+                },
+                "params": {
+                    "Profile": [{ "index": 2, "name": "a2dp-sink-sbc_xq" }],
+                    "Route": [
+                        {
+                            "index": 0,
+                            "direction": "Input",
+                            "device": 0,
+                            "props": { "mute": false, "channelVolumes": [1.0] }
+                        },
+                        {
+                            "index": 1,
+                            "direction": "Output",
+                            "device": 1,
+                            "props": { "mute": false, "channelVolumes": [0.274625, 0.274625] }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "id": 107,
+            "type": "PipeWire:Interface:Node",
+            "info": {
+                "props": {
+                    "node.name": "bluez_output.AA:BB:CC:DD:EE:FF",
+                    "node.description": "BT-Speaker-Test",
+                    "media.class": "Audio/Sink",
+                    "device.id": 101,
+                    "card.profile.device": 1
+                },
+                "params": {
+                    "Props": [{ "mute": false, "channelVolumes": [1.0, 1.0] }]
+                }
+            }
+        }
+    ]"#;
+    let rx_info = inspect_receiver_graph(pw_dump, "bluez_output.AA:BB:CC:DD:EE:FF", Some(127));
+    assert_eq!(rx_info.volume_pct, 65);
+    assert!(!rx_info.muted);
+    assert_eq!(rx_info.bt_codec.as_deref(), Some("sbc_xq"));
+
+    let muted_dump = pw_dump.replace(
+        r#""props": { "mute": false, "channelVolumes": [0.274625, 0.274625] }"#,
+        r#""props": { "mute": true, "channelVolumes": [0.274625, 0.274625] }"#,
+    );
+    let muted_info =
+        inspect_receiver_graph(&muted_dump, "bluez_output.AA:BB:CC:DD:EE:FF", Some(127));
+    assert!(muted_info.muted);
+}

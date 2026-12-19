@@ -14,6 +14,7 @@ pub(super) struct PwNode {
     factory_name: String,
     monitor_channel_volumes: Option<bool>,
     pub(super) device_id: Option<u32>,
+    card_profile_device: Option<u32>,
     pub(super) bt_codec: Option<String>,
     pub(super) volume_pct: u8,
     pub(super) muted: bool,
@@ -37,6 +38,7 @@ pub(super) fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
     let mut nodes = HashMap::new();
     let mut devices = HashMap::new();
     let mut device_codecs = HashMap::new();
+    let mut device_route_volumes: HashMap<(u32, Option<u32>), (u8, bool)> = HashMap::new();
     let mut links = Vec::new();
     let mut default_sink = None;
 
@@ -91,13 +93,8 @@ pub(super) fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
                     v.as_bool()
                         .or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true")))
                 });
-                let device_id = props
-                    .get("device.id")
-                    .and_then(|v| {
-                        v.as_u64()
-                            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-                    })
-                    .map(|v| v as u32);
+                let device_id = parse_u32_prop(props.get("device.id"));
+                let card_profile_device = parse_u32_prop(props.get("card.profile.device"));
                 let bt_codec = props
                     .get("api.bluez5.codec")
                     .and_then(Value::as_str)
@@ -115,6 +112,7 @@ pub(super) fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
                         factory_name,
                         monitor_channel_volumes,
                         device_id,
+                        card_profile_device,
                         bt_codec,
                         volume_pct,
                         muted,
@@ -134,6 +132,22 @@ pub(super) fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
                 {
                     if let Some(codec) = parse_bt_profile_codec(prof_name) {
                         device_codecs.insert(id, codec);
+                    }
+                }
+                if let Some(routes) = item.pointer("/info/params/Route").and_then(Value::as_array) {
+                    for route in routes {
+                        if route.get("direction").and_then(Value::as_str) != Some("Output") {
+                            continue;
+                        }
+                        if let Some(rprops) = route.get("props") {
+                            if let Some(vol_mute) = extract_volume_from_props(rprops) {
+                                let route_dev = parse_u32_prop(route.get("device"));
+                                if let Some(rd) = route_dev {
+                                    device_route_volumes.insert((id, Some(rd)), vol_mute);
+                                }
+                                device_route_volumes.entry((id, None)).or_insert(vol_mute);
+                            }
+                        }
                     }
                 }
             }
@@ -186,6 +200,24 @@ pub(super) fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
         }
     }
 
+    // PipeWire 1.6 / WirePlumber 0.5 BlueZ5 loopback sinks report [1.0, 1.0] on
+    // the filter node while the authoritative volume/mute lives on the Device Route.
+    for node in nodes.values_mut() {
+        if node.media_class != "Audio/Sink" {
+            continue;
+        }
+        if let Some(did) = node.device_id {
+            let route_vol = node
+                .card_profile_device
+                .and_then(|cpd| device_route_volumes.get(&(did, Some(cpd))).copied())
+                .or_else(|| device_route_volumes.get(&(did, None)).copied());
+            if let Some((vol_pct, muted)) = route_vol {
+                node.volume_pct = vol_pct;
+                node.muted = muted;
+            }
+        }
+    }
+
     PwGraph {
         nodes,
         devices,
@@ -193,6 +225,14 @@ pub(super) fn parse_pw_graph(pw_dump_json: &str) -> PwGraph {
         links,
         default_sink,
     }
+}
+
+fn parse_u32_prop(val: Option<&Value>) -> Option<u32> {
+    val.and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+    })
+    .map(|v| v as u32)
 }
 
 fn parse_bt_profile_codec(profile_name: &str) -> Option<String> {
@@ -206,6 +246,29 @@ fn parse_bt_profile_codec(profile_name: &str) -> Option<String> {
     None
 }
 
+fn extract_volume_from_props(entry: &Value) -> Option<(u8, bool)> {
+    let mut vol_pct: Option<u8> = None;
+    let muted = entry.get("mute").and_then(Value::as_bool);
+    if let Some(ch_vols) = entry.get("channelVolumes").and_then(Value::as_array) {
+        if !ch_vols.is_empty() {
+            let max_lin = ch_vols
+                .iter()
+                .filter_map(Value::as_f64)
+                .fold(0.0f64, f64::max);
+            let cubic = max_lin.max(0.0).cbrt();
+            vol_pct = Some((cubic * 100.0).round().clamp(0.0, 150.0) as u8);
+        }
+    } else if let Some(v) = entry.get("volume").and_then(Value::as_f64) {
+        let cubic = v.max(0.0).cbrt();
+        vol_pct = Some((cubic * 100.0).round().clamp(0.0, 150.0) as u8);
+    }
+    match (vol_pct, muted) {
+        (Some(v), m) => Some((v, m.unwrap_or(false))),
+        (None, Some(m)) => Some((100, m)),
+        (None, None) => None,
+    }
+}
+
 fn extract_node_volume(info: &Value) -> (u8, bool) {
     let Some(props_arr) = info.pointer("/params/Props").and_then(Value::as_array) else {
         return (100, false);
@@ -217,18 +280,10 @@ fn extract_node_volume(info: &Value) -> (u8, bool) {
         if let Some(m) = entry.get("mute").and_then(Value::as_bool) {
             muted = m;
         }
-        if let Some(ch_vols) = entry.get("channelVolumes").and_then(Value::as_array) {
-            let max_lin = ch_vols
-                .iter()
-                .filter_map(Value::as_f64)
-                .fold(0.0f64, f64::max);
-            if !ch_vols.is_empty() {
-                let cubic = max_lin.max(0.0).cbrt();
-                vol_pct = (cubic * 100.0).round().clamp(0.0, 150.0) as u8;
+        if let Some((v, _)) = extract_volume_from_props(entry) {
+            if entry.get("channelVolumes").is_some() || entry.get("volume").is_some() {
+                vol_pct = v;
             }
-        } else if let Some(v) = entry.get("volume").and_then(Value::as_f64) {
-            let cubic = v.max(0.0).cbrt();
-            vol_pct = (cubic * 100.0).round().clamp(0.0, 150.0) as u8;
         }
     }
     (vol_pct, muted)

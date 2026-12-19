@@ -139,6 +139,21 @@ pub async fn set_sink_unity_and_avrcp(sink_node_name: &str) -> Result<(), AudioE
     Ok(())
 }
 
+pub async fn read_sink_volume_pct(sink_node_name: &str) -> Result<u8, AudioError> {
+    let sink_owned = sink_node_name.to_string();
+    tokio::task::spawn_blocking(move || -> Result<u8, AudioError> {
+        let dump = run_pw_dump()?;
+        let info = inspect_receiver_graph(&dump, &sink_owned, None);
+        Ok(if info.muted {
+            0
+        } else {
+            info.volume_pct.min(100)
+        })
+    })
+    .await
+    .map_err(|e| AudioError::PipeWire(format!("spawn_blocking failed: {e}")))?
+}
+
 pub async fn set_sink_volume_pct(sink_node_name: &str, volume_pct: u8) -> Result<u8, AudioError> {
     let clamped = volume_pct.min(100);
     let sink_owned = sink_node_name.to_string();

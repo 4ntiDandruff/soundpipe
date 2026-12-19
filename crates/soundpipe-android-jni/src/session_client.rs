@@ -1,4 +1,6 @@
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicI16, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use soundpipe_dsp::codec::AudioEncoder;
@@ -43,14 +45,10 @@ impl OpenedSession {
     }
 }
 
-pub(crate) async fn open_control_session(
+async fn connect_and_authenticate(
     addr: SocketAddr,
     peer: &PeerRecord,
-    mode: TransportMode,
-    jitter_ms: u16,
-    bitrate_kbps: u16,
-    mut ext_cancel: watch::Receiver<bool>,
-) -> Result<OpenedSession, String> {
+) -> Result<(TcpStream, [u8; 32], [u8; 32], [u8; 32]), String> {
     let psk = peer
         .decode_psk()
         .map_err(|e| format!("Invalid stored peer key: {e}"))?;
@@ -69,27 +67,26 @@ pub(crate) async fn open_control_session(
         },
     )
     .await
-    .map_err(|e| format!("AuthHello failed: {e}"))?;
+    .map_err(|e| format!("AuthHello write failed: {e}"))?;
 
-    let chal = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut stream))
+    let challenge = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut stream))
         .await
-        .map_err(|_| "Auth challenge timeout".to_string())?
-        .map_err(|e| format!("Auth challenge failed: {e}"))?;
+        .map_err(|_| "AuthChallenge timeout".to_string())?
+        .map_err(|e| format!("AuthChallenge read failed: {e}"))?;
 
-    let (server_nonce_hex, server_mac_hex) = match chal {
+    let (server_nonce_hex, server_mac_hex) = match challenge {
         ControlMsg::AuthChallenge {
             server_nonce_hex,
             server_mac_hex,
         } => (server_nonce_hex, server_mac_hex),
         ControlMsg::Error { code, message } => return Err(format!("{code}: {message}")),
-        _ => return Err("Unexpected auth challenge".to_string()),
+        _ => return Err("Expected AuthChallenge".to_string()),
     };
 
     let server_nonce =
-        decode_fixed_32(&server_nonce_hex).ok_or_else(|| "Invalid server_nonce".to_string())?;
+        decode_fixed_32(&server_nonce_hex).ok_or_else(|| "Invalid server nonce".to_string())?;
     let server_mac =
-        decode_fixed_32(&server_mac_hex).ok_or_else(|| "Invalid server_mac".to_string())?;
-
+        decode_fixed_32(&server_mac_hex).ok_or_else(|| "Invalid server MAC".to_string())?;
     if !verify_auth_mac(
         &psk,
         b"server",
@@ -98,7 +95,7 @@ pub(crate) async fn open_control_session(
         &server_nonce,
         &server_mac,
     ) {
-        return Err("Receiver HMAC verification failed".to_string());
+        return Err("Server authentication failed (revoked or mismatched key)".to_string());
     }
 
     let client_mac = compute_auth_mac(&psk, b"client", &peer.peer_id, &client_nonce, &server_nonce);
@@ -109,7 +106,57 @@ pub(crate) async fn open_control_session(
         },
     )
     .await
-    .map_err(|e| format!("AuthVerify failed: {e}"))?;
+    .map_err(|e| format!("AuthVerify write failed: {e}"))?;
+
+    Ok((stream, psk, client_nonce, server_nonce))
+}
+
+pub(crate) async fn send_standalone_volume_cmd(
+    addr: SocketAddr,
+    peer: &PeerRecord,
+    set_pct: Option<u8>,
+) -> Result<u8, String> {
+    let (mut stream, _, _, _) = connect_and_authenticate(addr, peer).await?;
+    let msg = match set_pct {
+        Some(pct) => ControlMsg::SetOutputVolume {
+            volume_pct: pct.min(100),
+        },
+        None => ControlMsg::GetOutputVolume,
+    };
+    write_frame(&mut stream, &msg)
+        .await
+        .map_err(|e| format!("Volume command write failed: {e}"))?;
+    let reply = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut stream))
+        .await
+        .map_err(|_| "Volume response timeout".to_string())?
+        .map_err(|e| format!("Volume response failed: {e}"))?;
+    match reply {
+        ControlMsg::OutputVolumeChanged { volume_pct } => Ok(volume_pct.min(100)),
+        ControlMsg::Error { code, message } => Err(format!("{code}: {message}")),
+        _ => Err("Unexpected volume response".to_string()),
+    }
+}
+
+pub(crate) struct VolumeSync {
+    pub(crate) out_vol_rx: watch::Receiver<Option<u8>>,
+    pub(crate) server_vol_out: Arc<AtomicI16>,
+}
+
+pub(crate) async fn open_control_session(
+    addr: SocketAddr,
+    peer: &PeerRecord,
+    mode: TransportMode,
+    jitter_ms: u16,
+    bitrate_kbps: u16,
+    mut ext_cancel: watch::Receiver<bool>,
+    vol_sync: VolumeSync,
+) -> Result<OpenedSession, String> {
+    let VolumeSync {
+        mut out_vol_rx,
+        server_vol_out,
+    } = vol_sync;
+    let (mut stream, psk, client_nonce, server_nonce) =
+        connect_and_authenticate(addr, peer).await?;
 
     let frame_ms = match mode {
         TransportMode::LanPcm => 5,
@@ -154,6 +201,8 @@ pub(crate) async fn open_control_session(
         let mut ticker = tokio::time::interval(PING_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_seen = Instant::now();
+        let mut last_vol_sent = Instant::now() - Duration::from_secs(1);
+        let _ = out_vol_rx.borrow_and_update();
         loop {
             tokio::select! {
                 biased;
@@ -165,6 +214,22 @@ pub(crate) async fn open_control_session(
                 _ = ext_cancel.changed() => {
                     if *ext_cancel.borrow() {
                         break;
+                    }
+                }
+                res = out_vol_rx.changed() => {
+                    if res.is_ok() {
+                        let req_opt = *out_vol_rx.borrow_and_update();
+                        if let Some(pct) = req_opt {
+                            let elapsed = last_vol_sent.elapsed();
+                            if elapsed < Duration::from_millis(40) {
+                                tokio::time::sleep(Duration::from_millis(40) - elapsed).await;
+                            }
+                            let latest = out_vol_rx.borrow_and_update().unwrap_or(pct).min(100);
+                            last_vol_sent = Instant::now();
+                            if write_frame(&mut stream, &ControlMsg::SetOutputVolume { volume_pct: latest }).await.is_err() {
+                                break;
+                            }
+                        }
                     }
                 }
                 _ = ticker.tick() => {
@@ -182,6 +247,10 @@ pub(crate) async fn open_control_session(
                             if write_frame(&mut stream, &ControlMsg::Pong { ts_ms }).await.is_err() {
                                 break;
                             }
+                        }
+                        Ok(ControlMsg::OutputVolumeChanged { volume_pct }) => {
+                            last_seen = Instant::now();
+                            server_vol_out.store(i16::from(volume_pct.min(100)), Ordering::Relaxed);
                         }
                         Ok(_) => {
                             last_seen = Instant::now();

@@ -58,6 +58,13 @@ pub enum ControlMsg {
     Pong {
         ts_ms: u64,
     },
+    SetOutputVolume {
+        volume_pct: u8,
+    },
+    GetOutputVolume,
+    OutputVolumeChanged {
+        volume_pct: u8,
+    },
     Error {
         code: String,
         message: String,

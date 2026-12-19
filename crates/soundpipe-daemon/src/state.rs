@@ -64,6 +64,7 @@ pub struct DaemonState {
     pub inner: Arc<RwLock<DaemonStateInner>>,
     pub sessions: MediaSessionTable,
     pub mixer: Arc<Mutex<MultiSenderMixer>>,
+    pub output_volume_tx: watch::Sender<u8>,
 }
 
 impl DaemonState {
@@ -92,11 +93,30 @@ impl DaemonState {
             sender_telemetry: TelemetryTick::default(),
         };
 
+        let (output_volume_tx, _) = watch::channel(100u8);
         Ok(Self {
             inner: Arc::new(RwLock::new(inner)),
             sessions: Arc::new(RwLock::new(HashMap::new())),
             mixer: Arc::new(Mutex::new(MultiSenderMixer::new(SAMPLE_RATE))),
+            output_volume_tx,
         })
+    }
+
+    pub async fn publish_output_volume(&self, volume_pct: u8) {
+        let clamped = volume_pct.min(100);
+        let changed = {
+            let mut guard = self.inner.write().await;
+            let prev = guard.output_volume_pct;
+            guard.output_volume_pct = clamped;
+            prev != clamped
+        };
+        if changed {
+            let _ = self.output_volume_tx.send(clamped);
+        }
+    }
+
+    pub async fn current_output_volume(&self) -> u8 {
+        self.inner.read().await.output_volume_pct
     }
 
     pub async fn save_config(&self) -> Result<(), DaemonError> {

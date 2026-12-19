@@ -80,6 +80,7 @@ public final class SoundPipeService extends Service {
     private VolumeGuardReceiver volumeGuardReceiver;
     private boolean volumeGuardRegistered = false;
     private volatile long lastMuteEnforceMs = 0L;
+    private volatile long lastLocalVolEditMs = 0L;
     private int savedPhoneMediaVolume = -1;
     private boolean phoneSpeakerMutedByUs = false;
 
@@ -128,14 +129,20 @@ public final class SoundPipeService extends Service {
 
     public void applyVolumePct(int pct, boolean persist) {
         int clamped = Math.max(0, Math.min(100, pct));
+        this.lastLocalVolEditMs = System.currentTimeMillis();
         this.activeVolumePct = clamped;
         if (persist && peerStore != null) {
             peerStore.setVolumePct(clamped);
         }
         long h = this.nativeHandle;
         if (h != 0) {
-            NativeBridge.nativeSetGain(h, cubicGainFromPct(clamped));
+            NativeBridge.nativeSetRemoteOutputVolume(h, clamped);
         }
+        syncVolumeWidgets(clamped);
+        notifyStateChanged();
+    }
+
+    private void syncVolumeWidgets(int clamped) {
         RemoteVolumeProvider vp = this.remoteVolumeProvider;
         if (vp != null) {
             try {
@@ -154,7 +161,25 @@ public final class SoundPipeService extends Service {
                 Log.w(TAG, "Notification volume update warning", e);
             }
         }
-        notifyStateChanged();
+    }
+
+    private void syncServerVolumeFromTelemetryJson(String rawJson) {
+        if (rawJson == null || rawJson.isEmpty()) return;
+        if (System.currentTimeMillis() - lastLocalVolEditMs < 500L) return;
+        try {
+            JSONObject obj = new JSONObject(rawJson);
+            if (!obj.isNull("server_volume_pct")) {
+                int srvVol = Math.max(0, Math.min(100, obj.optInt("server_volume_pct", activeVolumePct)));
+                if (srvVol != activeVolumePct) {
+                    activeVolumePct = srvVol;
+                    if (peerStore != null) {
+                        peerStore.setVolumePct(srvVol);
+                    }
+                    syncVolumeWidgets(srvVol);
+                }
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     public void adjustVolumeByStep(int delta) {
@@ -425,9 +450,10 @@ public final class SoundPipeService extends Service {
             this.activePeerName = peerName;
             this.activeSourceMode = sourceMode;
             this.activeTransportMode = transportMode;
+            // Keep captured phone audio at 100% unity SNR; server output volume syncs 2-way over TCP
             int initPct = peerStore.getVolumePct();
             this.activeVolumePct = initPct;
-            NativeBridge.nativeSetGain(handle, cubicGainFromPct(initPct));
+            NativeBridge.nativeSetGain(handle, 1.0f);
             startRemoteMediaSessionLocked();
             if ("media".equals(sourceMode)) {
                 mutePhoneSpeakerForMediaLocked();
@@ -539,7 +565,7 @@ public final class SoundPipeService extends Service {
             }
             long oldHandle = nativeHandle;
             nativeHandle = nextHandle;
-            NativeBridge.nativeSetGain(nextHandle, cubicGainFromPct(activeVolumePct));
+            NativeBridge.nativeSetGain(nextHandle, 1.0f);
             activeTransportMode = nextMode;
             peerStore.setTransportMode(nextMode);
             if (oldHandle != 0) {
@@ -572,7 +598,7 @@ public final class SoundPipeService extends Service {
             }
             long oldHandle = nativeHandle;
             nativeHandle = nextHandle;
-            NativeBridge.nativeSetGain(nextHandle, cubicGainFromPct(activeVolumePct));
+            NativeBridge.nativeSetGain(nextHandle, 1.0f);
             activePeerId = peer.optString("peer_id", "");
             activePeerName = peer.optString("name", "Receiver");
             if (oldHandle != 0) {
@@ -629,10 +655,14 @@ public final class SoundPipeService extends Service {
         telemetryTask =
                 scheduler.scheduleAtFixedRate(
                         () -> {
-                            Callback cb = uiCallback;
                             long h = this.nativeHandle;
-                            if (cb != null && h != 0) {
-                                cb.onTelemetry(NativeBridge.nativeGetTelemetryJson(h));
+                            if (h != 0) {
+                                String raw = NativeBridge.nativeGetTelemetryJson(h);
+                                syncServerVolumeFromTelemetryJson(raw);
+                                Callback cb = uiCallback;
+                                if (cb != null) {
+                                    cb.onTelemetry(raw);
+                                }
                             }
                         },
                         100,

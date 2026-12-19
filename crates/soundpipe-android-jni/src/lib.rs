@@ -15,8 +15,8 @@ use serde::Serialize;
 use soundpipe_proto::config::PeerRecord;
 
 use crate::engine::{
-    pair_with_receiver_sync, parse_transport_mode, play_standalone_test_tone_sync,
-    AndroidTelemetry, SenderEngine,
+    get_remote_output_volume_sync, pair_with_receiver_sync, parse_transport_mode,
+    play_standalone_test_tone_sync, set_remote_output_volume_sync, AndroidTelemetry, SenderEngine,
 };
 
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
@@ -157,6 +157,99 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStopSes
     let _ = catch_unwind(AssertUnwindSafe(|| {
         remove_and_stop_session(handle as u64);
     }));
+}
+
+#[derive(Serialize)]
+struct VolumeResponse {
+    ok: bool,
+    volume_pct: Option<u8>,
+    error: Option<String>,
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetRemoteOutputVolume(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    volume_pct: jint,
+) {
+    if handle <= 0 {
+        return;
+    }
+    let pct = volume_pct.clamp(0, 100) as u8;
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(engine) = lookup_session(handle as u64) {
+            engine.set_remote_output_volume(pct);
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetRemoteOutputVolumeStandalone(
+    mut env: JNIEnv,
+    _class: JClass,
+    peer_json: JString,
+    volume_pct: jint,
+) -> jstring {
+    let pct = volume_pct.clamp(0, 100) as u8;
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = get_string(&mut env, &peer_json)?;
+        let peer: PeerRecord =
+            serde_json::from_str(&raw).map_err(|e| format!("Invalid peer record: {e}"))?;
+        set_remote_output_volume_sync(peer, pct)
+    }));
+    let payload = match res {
+        Ok(Ok(v)) => VolumeResponse {
+            ok: true,
+            volume_pct: Some(v),
+            error: None,
+        },
+        Ok(Err(e)) => VolumeResponse {
+            ok: false,
+            volume_pct: None,
+            error: Some(e),
+        },
+        Err(_) => VolumeResponse {
+            ok: false,
+            volume_pct: None,
+            error: Some("Internal native panic".into()),
+        },
+    };
+    let json = serde_json::to_string(&payload).unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeGetRemoteOutputVolumeStandalone(
+    mut env: JNIEnv,
+    _class: JClass,
+    peer_json: JString,
+) -> jstring {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = get_string(&mut env, &peer_json)?;
+        let peer: PeerRecord =
+            serde_json::from_str(&raw).map_err(|e| format!("Invalid peer record: {e}"))?;
+        get_remote_output_volume_sync(peer)
+    }));
+    let payload = match res {
+        Ok(Ok(v)) => VolumeResponse {
+            ok: true,
+            volume_pct: Some(v),
+            error: None,
+        },
+        Ok(Err(e)) => VolumeResponse {
+            ok: false,
+            volume_pct: None,
+            error: Some(e),
+        },
+        Err(_) => VolumeResponse {
+            ok: false,
+            volume_pct: None,
+            error: Some("Internal native panic".into()),
+        },
+    };
+    let json = serde_json::to_string(&payload).unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
+    to_jstring(&env, &json)
 }
 
 #[no_mangle]

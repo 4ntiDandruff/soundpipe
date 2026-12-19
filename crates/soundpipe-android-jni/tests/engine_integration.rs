@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use soundpipe_android::engine::{
-    pair_with_receiver_sync, play_standalone_test_tone_sync, SenderEngine,
+    get_remote_output_volume_sync, pair_with_receiver_sync, play_standalone_test_tone_sync,
+    set_remote_output_volume_sync, SenderEngine,
 };
 use soundpipe_daemon::net_control::{KeepaliveConfig, ReceiverControlServer};
 use soundpipe_daemon::net_media::UdpMediaReceiver;
@@ -147,7 +148,47 @@ fn test_android_pair_stream_and_standalone_test_tone_against_real_receiver() {
     engine.trigger_test_tone().expect("live test tone");
     std::thread::sleep(Duration::from_millis(120));
 
-    // 3. Verify standalone one-shot test tone works over WanOpus while receiver is live
+    // 3a. Verify 2-way remote server output volume control over active session TCP
+    engine.set_remote_output_volume(62);
+    let mut synced_62 = false;
+    for _ in 0..30 {
+        if rt.block_on(state.current_output_volume()) == 62 {
+            synced_62 = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        synced_62,
+        "server output volume must update to 62% from active Android session"
+    );
+
+    // Server-side volume change pushes back to Android telemetry 2-way
+    rt.block_on(state.publish_output_volume(44));
+    let mut client_saw_44 = false;
+    for _ in 0..30 {
+        if engine.telemetry().server_volume_pct == Some(44) {
+            client_saw_44 = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        client_saw_44,
+        "Android telemetry must receive 2-way server volume update (44%)"
+    );
+
+    // 3b. Verify standalone one-shot remote volume set/get when not streaming
+    assert_eq!(
+        set_remote_output_volume_sync(peer.clone(), 73).expect("standalone set volume"),
+        73
+    );
+    assert_eq!(
+        get_remote_output_volume_sync(peer.clone()).expect("standalone get volume"),
+        73
+    );
+
+    // 3c. Verify standalone one-shot test tone works over WanOpus while receiver is live
     play_standalone_test_tone_sync(peer, TransportMode::WanOpus, 40, 160)
         .expect("standalone WanOpus test tone must succeed");
 

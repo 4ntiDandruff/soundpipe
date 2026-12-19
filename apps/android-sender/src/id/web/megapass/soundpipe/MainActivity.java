@@ -13,6 +13,8 @@ import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.view.KeyEvent;
 import android.provider.Settings;
@@ -37,10 +39,77 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     private static final int REQ_PERMISSIONS = 1001;
     private static final int REQ_MEDIA_PROJECTION = 1002;
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bgPool = Executors.newCachedThreadPool();
+    private final ExecutorService volExec = Executors.newSingleThreadExecutor();
     private WebView webView;
     private PeerStore peerStore;
     private DiscoveryManager discoveryManager;
+    private volatile int pendingStandaloneVol = -1;
+    private final Runnable sendStandaloneVolTask =
+            () -> {
+                if (volExec.isShutdown() || peerStore == null) return;
+                JSONObject peer = peerStore.findPeer(peerStore.getSelectedPeerId());
+                if (peer == null) return;
+                volExec.execute(
+                        () -> {
+                            int target = pendingStandaloneVol;
+                            if (target < 0) return;
+                            String raw =
+                                    NativeBridge.nativeSetRemoteOutputVolumeStandalone(
+                                            peer.toString(), target);
+                            try {
+                                JSONObject resp = new JSONObject(raw);
+                                if (resp.optBoolean("ok", false)
+                                        && !resp.isNull("volume_pct")
+                                        && pendingStandaloneVol == target) {
+                                    int confirmed =
+                                            Math.max(
+                                                    0,
+                                                    Math.min(100, resp.optInt("volume_pct", target)));
+                                    peerStore.setVolumePct(confirmed);
+                                }
+                            } catch (Exception ignored) {
+                            }
+                        });
+            };
+
+    private void syncServerVolumeFromPeerAsync() {
+        if (volExec.isShutdown() || peerStore == null || SoundPipeService.isRunningStreaming()) {
+            return;
+        }
+        JSONObject peer = peerStore.findPeer(peerStore.getSelectedPeerId());
+        if (peer == null) return;
+        volExec.execute(
+                () -> {
+                    String raw = NativeBridge.nativeGetRemoteOutputVolumeStandalone(peer.toString());
+                    try {
+                        JSONObject resp = new JSONObject(raw);
+                        if (resp.optBoolean("ok", false) && !resp.isNull("volume_pct")) {
+                            int v = Math.max(0, Math.min(100, resp.optInt("volume_pct", 100)));
+                            if (v != peerStore.getVolumePct()) {
+                                peerStore.setVolumePct(v);
+                                runOnUiThread(this::pushStateToWebView);
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                });
+    }
+
+    private void dispatchVolumeChange(int pct) {
+        int clamped = Math.max(0, Math.min(100, pct));
+        peerStore.setVolumePct(clamped);
+        SoundPipeService svc = SoundPipeService.getInstance();
+        if (svc != null && SoundPipeService.isRunningStreaming()) {
+            svc.applyVolumePct(clamped, true);
+        } else {
+            pendingStandaloneVol = clamped;
+            mainHandler.removeCallbacks(sendStandaloneVolTask);
+            mainHandler.postDelayed(sendStandaloneVolTask, 70L);
+            pushStateToWebView();
+        }
+    }
 
     private String pendingStartPeerId = "";
     private String pendingStartSource = "media";
@@ -95,6 +164,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         SoundPipeService.setCallback(this);
         discoveryManager.start();
         pushStateToWebView();
+        syncServerVolumeFromPeerAsync();
     }
 
     @Override
@@ -106,14 +176,26 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        SoundPipeService svc = SoundPipeService.getInstance();
-        if (svc != null && SoundPipeService.isRunningStreaming()) {
+        boolean hasTarget =
+                SoundPipeService.isRunningStreaming()
+                        || peerStore.findPeer(peerStore.getSelectedPeerId()) != null;
+        if (hasTarget) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                svc.adjustVolumeByStep(7);
+                SoundPipeService svc = SoundPipeService.getInstance();
+                int base =
+                        (svc != null && SoundPipeService.isRunningStreaming())
+                                ? svc.getActiveVolumePct()
+                                : peerStore.getVolumePct();
+                dispatchVolumeChange(base + 7);
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                svc.adjustVolumeByStep(-7);
+                SoundPipeService svc = SoundPipeService.getInstance();
+                int base =
+                        (svc != null && SoundPipeService.isRunningStreaming())
+                                ? svc.getActiveVolumePct()
+                                : peerStore.getVolumePct();
+                dispatchVolumeChange(base - 7);
                 return true;
             }
         }
@@ -138,7 +220,9 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
 
     @Override
     protected void onDestroy() {
+        mainHandler.removeCallbacks(sendStandaloneVolTask);
         discoveryManager.stop();
+        volExec.shutdownNow();
         bgPool.shutdownNow();
         if (webView != null) {
             webView.destroy();
@@ -419,6 +503,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                             host.startService(svc);
                         } else {
                             host.pushStateToWebView();
+                            host.syncServerVolumeFromPeerAsync();
                         }
                     });
         }
@@ -514,17 +599,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
 
         @JavascriptInterface
         public void setVolumePct(int pct) {
-            int clamped = Math.max(0, Math.min(100, pct));
-            host.peerStore.setVolumePct(clamped);
-            host.runOnUiThread(
-                    () -> {
-                        SoundPipeService svc = SoundPipeService.getInstance();
-                        if (svc != null && SoundPipeService.isRunningStreaming()) {
-                            svc.applyVolumePct(clamped, true);
-                        } else {
-                            host.pushStateToWebView();
-                        }
-                    });
+            host.runOnUiThread(() -> host.dispatchVolumeChange(pct));
         }
 
         @JavascriptInterface

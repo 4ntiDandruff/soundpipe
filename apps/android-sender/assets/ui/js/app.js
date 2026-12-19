@@ -24,6 +24,7 @@ window.soundpipeApp = function soundpipeApp() {
     wanBufferMs: 40,
     wanBitrateKbps: 160,
     volumePct: 100,
+    lastVolTouchMs: 0,
     autoMutePhone: true,
     selectedPeerId: "",
     streaming: false,
@@ -65,6 +66,9 @@ window.soundpipeApp = function soundpipeApp() {
           const t = typeof raw === "string" ? JSON.parse(raw) : raw;
           this.telemetry = Object.assign({}, this.telemetry, t);
           this.connected = !!t.connected;
+          if (typeof t.server_volume_pct === "number" && Date.now() - this.lastVolTouchMs > 500) {
+            this.volumePct = t.server_volume_pct;
+          }
         } catch (_) {}
       };
       window.__soundpipeOnPairResult = (raw) => {
@@ -223,6 +227,7 @@ window.soundpipeApp = function soundpipeApp() {
 
     setVolume(pct) {
       const clamped = Math.max(0, Math.min(100, Number(pct)));
+      this.lastVolTouchMs = Date.now();
       this.volumePct = clamped;
       const b = bridge();
       if (b && b.setVolumePct) b.setVolumePct(clamped);
