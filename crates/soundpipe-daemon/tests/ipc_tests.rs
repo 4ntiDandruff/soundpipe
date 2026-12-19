@@ -304,3 +304,38 @@ async fn test_connect_unknown_peer_and_self_loop_receiver_preserve_state() {
     ipc.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+
+#[tokio::test]
+async fn test_set_output_volume_while_muted_unmutes_mixer_and_state() {
+    use soundpipe_daemon::runtime::DaemonRuntime;
+    use soundpipe_daemon::state::DaemonState;
+    use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
+    use tempfile::tempdir;
+
+    let dir = tempdir().unwrap();
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    state.publish_output_volume(75).await;
+    let runtime = DaemonRuntime::new(state.clone());
+
+    // Mute locally
+    let r1 = runtime
+        .handle_request(IpcRequest::SetOutputMute { muted: true })
+        .await;
+    assert!(matches!(r1, IpcResponse::Ok { .. }));
+    assert!(state.current_output_mute().await);
+    assert!(state.mixer.lock().unwrap().is_master_muted());
+
+    // Adjusting volume up > 0 must unmute mixer + output_muted (never stuck silent at 80%)
+    let _ = runtime
+        .handle_request(IpcRequest::SetOutputVolume { volume_pct: 80 })
+        .await;
+    assert!(
+        !state.mixer.lock().unwrap().is_master_muted(),
+        "mixer must unmute when output volume is raised above 0%"
+    );
+    assert!(
+        !state.current_output_mute().await,
+        "output_muted must clear when output volume is raised above 0%"
+    );
+}

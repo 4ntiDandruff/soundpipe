@@ -244,6 +244,12 @@ impl DaemonRuntime {
                     match set_sink_volume_pct(&sink, clamped).await {
                         Ok(final_pct) => {
                             self.state.publish_output_volume(final_pct).await;
+                            if clamped > 0 {
+                                if let Ok(mut mixer) = self.state.mixer.lock() {
+                                    mixer.set_master_muted(false);
+                                }
+                                self.state.publish_output_mute(false).await;
+                            }
                             IpcResponse::Ok {
                                 message: format!("output volume set to {final_pct}%"),
                             }
@@ -253,6 +259,9 @@ impl DaemonRuntime {
                 } else if let Some(live) = self.sender.lock().await.as_ref() {
                     let _ = live.remote_vol_tx.send(Some(clamped));
                     self.state.publish_output_volume(clamped).await;
+                    if clamped > 0 {
+                        self.state.publish_output_mute(false).await;
+                    }
                     IpcResponse::Ok {
                         message: format!("remote speaker volume set to {clamped}%"),
                     }
@@ -268,6 +277,9 @@ impl DaemonRuntime {
                                 {
                                     Ok(final_pct) => {
                                         self.state.publish_output_volume(final_pct).await;
+                                        if clamped > 0 {
+                                            self.state.publish_output_mute(false).await;
+                                        }
                                         IpcResponse::Ok {
                                             message: format!(
                                                 "remote speaker volume set to {final_pct}%"
@@ -280,12 +292,24 @@ impl DaemonRuntime {
                             None => err_resp("invalid_addr", "invalid peer address"),
                         }
                     } else {
+                        if clamped > 0 {
+                            if let Ok(mut mixer) = self.state.mixer.lock() {
+                                mixer.set_master_muted(false);
+                            }
+                            self.state.publish_output_mute(false).await;
+                        }
                         err_resp("no_receiver", "Select or pair a receiver first")
                     }
                 } else {
                     match set_sink_volume_pct(&sink, clamped).await {
                         Ok(final_pct) => {
                             self.state.publish_output_volume(final_pct).await;
+                            if clamped > 0 {
+                                if let Ok(mut mixer) = self.state.mixer.lock() {
+                                    mixer.set_master_muted(false);
+                                }
+                                self.state.publish_output_mute(false).await;
+                            }
                             IpcResponse::Ok {
                                 message: format!("output volume set to {final_pct}%"),
                             }
