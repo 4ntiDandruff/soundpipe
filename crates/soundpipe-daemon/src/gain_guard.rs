@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use soundpipe_proto::ipc::{GainGuardAlert, ReceiverAudioInfo, SinkInfo};
 
-use crate::pw_sender::SENDER_NODE_NAME;
+use crate::SENDER_NODE_NAME;
 use crate::AudioError;
 
 #[derive(Debug, Clone)]

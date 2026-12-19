@@ -715,14 +715,6 @@ function soundpipeApp() {
       return alert.kind;
     },
 
-    alertDesc(alert) {
-      if (alert.kind === "double_dsp_detected") return this.t("guard_double_dsp_desc");
-      if (alert.kind === "output_volume_low") return this.t("guard_low_output_desc");
-      if (alert.kind === "client_volume_low_or_muted") return this.t("guard_sender_muted_desc");
-      if (alert.kind === "bluetooth_suboptimal_codec") return this.t("guard_bt_codec_desc");
-      return "";
-    },
-
     alertActionLabel(alert) {
       if (alert.kind === "double_dsp_detected") return this.t("guard_double_dsp_fix");
       if (alert.kind === "output_volume_low") return this.t("guard_low_output_fix");

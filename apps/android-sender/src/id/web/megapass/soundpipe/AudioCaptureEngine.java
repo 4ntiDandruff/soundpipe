@@ -25,7 +25,6 @@ public final class AudioCaptureEngine {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private AudioRecord audioRecord;
     private Thread captureThread;
-    private int channels = 2;
 
     public synchronized void startMedia(
             MediaProjection projection, FrameConsumer consumer, ErrorHandler onError)
@@ -61,7 +60,6 @@ public final class AudioCaptureEngine {
             rec.release();
             throw new IllegalStateException("AudioPlaybackCapture AudioRecord init failed");
         }
-        this.channels = 2;
         startReaderLoop(rec, 2, consumer, onError);
     }
 
@@ -91,7 +89,6 @@ public final class AudioCaptureEngine {
             rec.release();
             throw new IllegalStateException("Microphone AudioRecord init failed");
         }
-        this.channels = 1;
         startReaderLoop(rec, 1, consumer, onError);
     }
 
@@ -152,9 +149,5 @@ public final class AudioCaptureEngine {
                 Thread.currentThread().interrupt();
             }
         }
-    }
-
-    public int getChannels() {
-        return channels;
     }
 }

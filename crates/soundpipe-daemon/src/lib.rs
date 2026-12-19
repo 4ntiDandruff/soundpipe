@@ -9,6 +9,8 @@ pub mod pw_sender;
 pub mod runtime;
 pub mod state;
 
+pub const SENDER_NODE_NAME: &str = "soundpipe_out";
+
 use thiserror::Error;
 
 #[derive(Debug, Error)]

@@ -46,10 +46,8 @@ window.SOUNDPIPE_I18N = {
     drawer_title: "Settings & Details",
     tech_stats: "Live Audio Telemetry",
     meter_rms: "RMS",
-    meter_peak: "Peak",
     meter_frames: "Frames",
     meter_clips: "Clips",
-    meter_buf: "Buffer",
     bg_resilience: "Background Resilience",
     battery_unrestricted: "Unrestricted",
     battery_action: "Disable Battery Limit",
@@ -65,8 +63,7 @@ window.SOUNDPIPE_I18N = {
     dev_site_label: "megapass.web.id/teknisi",
     dev_visit_btn: "Open megapass.web.id/teknisi",
     dev_opening: "Opening megapass.web.id/teknisi",
-    err_no_receiver: "Select or pair a receiver first.",
-    err_permission: "Audio capture permission is required."
+    err_no_receiver: "Select or pair a receiver first."
   },
   id: {
     app_name: "SoundPipe",
@@ -115,10 +112,8 @@ window.SOUNDPIPE_I18N = {
     drawer_title: "Pengaturan & Detail",
     tech_stats: "Telemetri Audio Live",
     meter_rms: "RMS",
-    meter_peak: "Puncak",
     meter_frames: "Frame",
     meter_clips: "Klip",
-    meter_buf: "Buffer",
     bg_resilience: "Ketahanan Latar Belakang",
     battery_unrestricted: "Tanpa Batas",
     battery_action: "Matikan Hemat Baterai",
@@ -134,7 +129,6 @@ window.SOUNDPIPE_I18N = {
     dev_site_label: "megapass.web.id/teknisi",
     dev_visit_btn: "Buka megapass.web.id/teknisi",
     dev_opening: "Membuka megapass.web.id/teknisi",
-    err_no_receiver: "Pilih atau pasangkan penerima terlebih dahulu.",
-    err_permission: "Izin rekam audio diperlukan untuk mulai."
+    err_no_receiver: "Pilih atau pasangkan penerima terlebih dahulu."
   }
 };

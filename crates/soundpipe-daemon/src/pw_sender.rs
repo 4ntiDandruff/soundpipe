@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use crate::gain_guard::{find_default_sink_name, find_node_id_by_name, run_pw_dump};
 use crate::AudioError;
 
-pub const SENDER_NODE_NAME: &str = "soundpipe_out";
+pub use crate::SENDER_NODE_NAME;
 static PW_INIT: Once = Once::new();
 
 pub fn ensure_pw_init() {

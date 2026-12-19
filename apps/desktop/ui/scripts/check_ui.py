@@ -2,7 +2,6 @@
 import pathlib
 import re
 import subprocess
-import sys
 
 UI_DIR = pathlib.Path(__file__).resolve().parent.parent
 TAILWIND = pathlib.Path.home() / ".local/bin/tailwindcss"
