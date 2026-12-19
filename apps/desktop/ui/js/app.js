@@ -1,6 +1,6 @@
 function spawnTouchWave(e) {
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const btn = e.target && e.target.closest ? e.target.closest(".sp-btn, .sp-power-btn, .sp-menu-item") : null;
+  const btn = e.target && e.target.closest ? e.target.closest(".sp-btn, .sp-power-btn, .sp-menu-item, .sp-seg-btn") : null;
   if (!btn || btn.disabled) return;
   const rect = btn.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
@@ -16,7 +16,15 @@ function spawnTouchWave(e) {
   btn.appendChild(wave);
   const cleanup = () => wave.remove();
   wave.addEventListener("animationend", cleanup, { once: true });
-  setTimeout(cleanup, 480);
+  setTimeout(cleanup, 540);
+  if (btn.classList.contains("sp-power-btn") && btn.parentElement) {
+    const burst = document.createElement("span");
+    burst.className = "sp-power-burst";
+    btn.parentElement.appendChild(burst);
+    const cleanBurst = () => burst.remove();
+    burst.addEventListener("animationend", cleanBurst, { once: true });
+    setTimeout(cleanBurst, 580);
+  }
 }
 
 let _spSupportsDispTrans;

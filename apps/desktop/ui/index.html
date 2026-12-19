@@ -82,13 +82,13 @@
         <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-ctaBg"
              :style="{ transform: role === 'receiver' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
         <button type="button" @click="setRole('sender')"
-                class="relative z-10 min-h-11 rounded-full text-[14px] font-medium leading-none transition-colors flex items-center justify-center gap-1.5"
+                class="sp-seg-btn relative z-10 min-h-11 rounded-full text-[14px] font-medium leading-none flex items-center justify-center gap-1.5"
                 :class="role === 'sender' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'">
           <span x-show="Boolean(connectedPeerId)" x-cloak class="w-1.5 h-1.5 rounded-full bg-powerActive shrink-0"></span>
           <span x-text="t('role_sender')"></span>
         </button>
         <button type="button" @click="setRole('receiver')"
-                class="relative z-10 min-h-11 rounded-full text-[14px] font-medium leading-none transition-colors flex items-center justify-center gap-1.5"
+                class="sp-seg-btn relative z-10 min-h-11 rounded-full text-[14px] font-medium leading-none flex items-center justify-center gap-1.5"
                 :class="role === 'receiver' ? 'text-ctaInk' : 'text-fg2 hover:text-fg'">
           <span x-show="receiverRunning" x-cloak class="w-1.5 h-1.5 rounded-full bg-powerActive shrink-0"></span>
           <span x-text="t('role_receiver')"></span>
@@ -217,11 +217,11 @@
             <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[10px] bg-elevateHi"
                  :style="{ transform: selectedMode === 'wan_opus' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
             <button type="button" @click="selectTransportMode('lan_pcm')"
-                    class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-medium leading-none transition-colors"
+                    class="sp-seg-btn relative z-10 min-h-11 rounded-[10px] text-[13px] font-medium leading-none"
                     :class="selectedMode === 'lan_pcm' ? 'text-fg' : 'text-fg3 hover:text-fg2'"
                     x-text="t('mode_lan')"></button>
             <button type="button" @click="selectTransportMode('wan_opus')"
-                    class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-medium leading-none transition-colors"
+                    class="sp-seg-btn relative z-10 min-h-11 rounded-[10px] text-[13px] font-medium leading-none"
                     :class="selectedMode === 'wan_opus' ? 'text-fg' : 'text-fg3 hover:text-fg2'"
                     x-text="t('mode_wan')"></button>
           </div>

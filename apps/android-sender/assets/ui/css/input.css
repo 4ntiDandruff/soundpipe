@@ -122,10 +122,10 @@ input:focus {
 @keyframes sp-ink-wave {
   from {
     transform: translate(-50%, -50%) scale(0);
-    opacity: 0.22;
+    opacity: 0.34;
   }
   to {
-    transform: translate(-50%, -50%) scale(2.4);
+    transform: translate(-50%, -50%) scale(2.6);
     opacity: 0;
   }
 }
@@ -163,12 +163,46 @@ input:focus {
   }
 }
 
+
+@keyframes sp-power-burst {
+  from {
+    transform: scale(0.94);
+    opacity: 0.38;
+  }
+  to {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.sp-power-burst {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background-color: var(--power-active);
+  pointer-events: none;
+  animation: sp-power-burst 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.sp-seg-btn {
+  position: relative;
+  overflow: hidden;
+  transition-property: color, transform;
+  transition-duration: 180ms, 220ms;
+  transition-timing-function: ease, cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.sp-seg-btn:active {
+  transform: scale(0.96);
+}
+
 .sp-ink {
   position: absolute;
   border-radius: 999px;
   background-color: currentColor;
   pointer-events: none;
-  animation: sp-ink-wave 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: sp-ink-wave 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 
@@ -244,7 +278,7 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 }
 
 .sp-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .sp-power-btn {
@@ -256,7 +290,7 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 }
 
 .sp-power-btn:active {
-  transform: scale(0.93);
+  transform: scale(0.91);
 }
 
 .sp-breathe-outer {
@@ -329,7 +363,8 @@ input[type="range"].sp-slider:active::-webkit-slider-thumb {
   .sp-breathe-outer,
   .sp-breathe-inner,
   .sp-playing-icon,
-  .sp-ink {
+  .sp-ink,
+  .sp-power-burst {
     animation: none !important;
   }
   .sp-btn,

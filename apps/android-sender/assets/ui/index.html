@@ -85,7 +85,7 @@
         <div class="sp-seg-thumb absolute top-1.5 bottom-1.5 left-1.5 w-[calc(50%-6px)] rounded-[10px] bg-elevateHi"
              :style="sourceMode === 'mic' ? 'transform: translateX(100%)' : 'transform: translateX(0)'"></div>
         <button type="button" @click="setSourceMode('media')"
-                class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                class="sp-seg-btn relative z-10 min-h-11 rounded-[10px] text-[13px] font-semibold flex items-center justify-center gap-1.5"
                 :class="sourceMode === 'media' ? 'text-fg' : 'text-fg2'">
           <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path fill-rule="evenodd" clip-rule="evenodd" d="M19.952 1.651a.75.75 0 0 1 .298.599V16.303a3 3 0 0 1-2.176 2.884l-1.32.377a2.553 2.553 0 1 1-1.403-4.909l2.311-.66a1.5 1.5 0 0 0 1.088-1.442V6.994l-9 2.572v9.737a3 3 0 0 1-2.176 2.884l-1.32.377a2.553 2.553 0 1 1-1.402-4.909l2.31-.66a1.5 1.5 0 0 0 1.088-1.442V5.25a.75.75 0 0 1 .544-.721l10.5-3a.75.75 0 0 1 .658.122Z"/>
@@ -93,7 +93,7 @@
           <span x-text="t('source_media')"></span>
         </button>
         <button type="button" @click="setSourceMode('mic')"
-                class="relative z-10 min-h-11 rounded-[10px] text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                class="sp-seg-btn relative z-10 min-h-11 rounded-[10px] text-[13px] font-semibold flex items-center justify-center gap-1.5"
                 :class="sourceMode === 'mic' ? 'text-fg' : 'text-fg2'">
           <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M8.25 4.5a3.75 3.75 0 1 1 7.5 0v8.25a3.75 3.75 0 1 1-7.5 0V4.5Z"/>
@@ -154,11 +154,11 @@
           <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[10px] bg-ctaBg"
                :style="transportMode === 'wan_opus' ? 'transform: translateX(100%)' : 'transform: translateX(0)'"></div>
           <button type="button" @click="setTransportMode('lan_pcm')"
-                  class="relative z-10 min-h-11 px-3 rounded-[10px] text-xs font-semibold truncate transition-colors"
+                  class="sp-seg-btn relative z-10 min-h-11 px-3 rounded-[10px] text-xs font-semibold truncate"
                   :class="transportMode === 'lan_pcm' ? 'text-ctaInk' : 'text-fg2'"
                   x-text="t('mode_lan')"></button>
           <button type="button" @click="setTransportMode('wan_opus')"
-                  class="relative z-10 min-h-11 px-3 rounded-[10px] text-xs font-semibold truncate transition-colors"
+                  class="sp-seg-btn relative z-10 min-h-11 px-3 rounded-[10px] text-xs font-semibold truncate"
                   :class="transportMode === 'wan_opus' ? 'text-ctaInk' : 'text-fg2'"
                   x-text="t('mode_wan')"></button>
         </div>
@@ -407,7 +407,7 @@
           </svg>
           <div>
             <h2 class="text-[16px] font-semibold text-fg leading-tight" x-text="t('about_developer')"></h2>
-            <p class="text-xs font-mono text-fg3">SoundPipe Android 0.1.0 · MIT</p>
+            <p class="text-xs font-mono text-fg3">SoundPipe Android 0.1.1 · MIT</p>
           </div>
         </div>
         <button type="button" @click="closeDialog('about-dialog')"

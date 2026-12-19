@@ -22,9 +22,11 @@ function fireHaptic(style) {
 }
 
 function spawnTouchWave(e) {
-  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const btn = e.target && e.target.closest ? e.target.closest(".sp-btn, .sp-power-btn") : null;
+  const btn = e.target && e.target.closest ? e.target.closest(".sp-btn, .sp-power-btn, .sp-seg-btn") : null;
   if (!btn || btn.disabled) return;
+  const isPower = btn.classList.contains("sp-power-btn");
+  fireHaptic(isPower ? "heavy" : "tap");
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const rect = btn.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   const wave = document.createElement("span");
@@ -39,7 +41,15 @@ function spawnTouchWave(e) {
   btn.appendChild(wave);
   const cleanup = () => wave.remove();
   wave.addEventListener("animationend", cleanup, { once: true });
-  setTimeout(cleanup, 480);
+  setTimeout(cleanup, 540);
+  if (isPower && btn.parentElement) {
+    const burst = document.createElement("span");
+    burst.className = "sp-power-burst";
+    btn.parentElement.appendChild(burst);
+    const cleanBurst = () => burst.remove();
+    burst.addEventListener("animationend", cleanBurst, { once: true });
+    setTimeout(cleanBurst, 580);
+  }
 }
 
 let _spSupportsDispTrans;
@@ -280,7 +290,6 @@ window.soundpipeApp = function soundpipeApp() {
     },
 
     togglePower() {
-      fireHaptic("heavy");
       const b = bridge();
       if (this.streaming) {
         if (b && b.stopStreaming) b.stopStreaming();
@@ -298,7 +307,6 @@ window.soundpipeApp = function soundpipeApp() {
 
     setSourceMode(mode) {
       if (this.sourceMode === mode) return;
-      fireHaptic("tap");
       this.sourceMode = mode;
       const b = bridge();
       if (b && b.setSourceMode) b.setSourceMode(mode);
@@ -316,7 +324,6 @@ window.soundpipeApp = function soundpipeApp() {
     },
 
     toggleAutoMutePhone() {
-      fireHaptic("tap");
       this.autoMutePhone = !this.autoMutePhone;
       const b = bridge();
       if (b && b.setAutoMutePhone) b.setAutoMutePhone(this.autoMutePhone);
@@ -324,14 +331,12 @@ window.soundpipeApp = function soundpipeApp() {
 
     setTransportMode(mode) {
       if (this.transportMode === mode) return;
-      fireHaptic("tap");
       this.transportMode = mode;
       const b = bridge();
       if (b && b.setTransportMode) b.setTransportMode(mode);
     },
 
     selectPeer(peerId) {
-      fireHaptic("tap");
       this.selectedPeerId = peerId;
       const b = bridge();
       if (b && b.selectPeer) b.selectPeer(peerId);
@@ -339,14 +344,12 @@ window.soundpipeApp = function soundpipeApp() {
     },
 
     toggleLang() {
-      fireHaptic("tap");
       this.lang = this.lang === "en" ? "id" : "en";
       this.applyTheme();
       this.syncPrefs();
     },
 
     toggleTheme() {
-      fireHaptic("tap");
       this.theme = this.theme === "dark" ? "light" : "dark";
       this.applyTheme();
       this.syncPrefs();

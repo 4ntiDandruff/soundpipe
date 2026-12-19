@@ -16,7 +16,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.view.HapticFeedbackConstants;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.KeyEvent;
 import android.provider.Settings;
 import android.util.Log;
@@ -46,6 +49,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     private WebView webView;
     private PeerStore peerStore;
     private DiscoveryManager discoveryManager;
+    private Vibrator vibrator;
     private volatile int pendingStandaloneVol = -1;
     private final Runnable sendStandaloneVolTask =
             () -> {
@@ -98,6 +102,50 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                 });
     }
 
+    @SuppressWarnings("deprecation")
+    private void initVibrator() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getSystemService(VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    vibrator = vm.getDefaultVibrator();
+                }
+            } else {
+                vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Vibrator init warning", e);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void triggerHaptic(String style) {
+        Vibrator vib = this.vibrator;
+        if (vib == null || !vib.hasVibrator()) return;
+        try {
+            int effectId;
+            if ("tick".equals(style)) {
+                effectId = VibrationEffect.EFFECT_TICK;
+            } else if ("heavy".equals(style)) {
+                effectId = VibrationEffect.EFFECT_HEAVY_CLICK;
+            } else {
+                effectId = VibrationEffect.EFFECT_CLICK;
+            }
+            VibrationEffect effect = VibrationEffect.createPredefined(effectId);
+            if (Build.VERSION.SDK_INT >= 33) {
+                VibrationAttributes attrs =
+                        new VibrationAttributes.Builder()
+                                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                                .build();
+                vib.vibrate(effect, attrs);
+            } else {
+                vib.vibrate(effect);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Haptic feedback warning", e);
+        }
+    }
+
     private void dispatchVolumeChange(int pct) {
         int clamped = Math.max(0, Math.min(100, pct));
         peerStore.setVolumePct(clamped);
@@ -135,6 +183,8 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         ws.setBuiltInZoomControls(false);
         ws.setDisplayZoomControls(false);
         ws.setTextZoom(100);
+        ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        initVibrator();
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.addJavascriptInterface(new JsBridge(this), "SoundPipeBridge");
         webView.setWebViewClient(new LocalWebViewClient(this));
@@ -663,22 +713,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
 
         @JavascriptInterface
         public void haptic(String style) {
-            host.runOnUiThread(
-                    () -> {
-                        if (host.webView == null) return;
-                        int code;
-                        if ("tick".equals(style)) {
-                            code = HapticFeedbackConstants.CLOCK_TICK;
-                        } else if ("heavy".equals(style)) {
-                            code =
-                                    Build.VERSION.SDK_INT >= 30
-                                            ? HapticFeedbackConstants.CONFIRM
-                                            : HapticFeedbackConstants.CONTEXT_CLICK;
-                        } else {
-                            code = HapticFeedbackConstants.KEYBOARD_TAP;
-                        }
-                        host.webView.performHapticFeedback(code);
-                    });
+            host.triggerHaptic(style);
         }
 
         @JavascriptInterface
