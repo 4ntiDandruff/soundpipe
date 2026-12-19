@@ -3272,7 +3272,7 @@ dependencies = [
 
 [[package]]
 name = "soundpipe-android-jni"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "hex",
  "jni",
@@ -3288,7 +3288,7 @@ dependencies = [
 
 [[package]]
 name = "soundpipe-ctl"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
  "soundpipe-daemon",
@@ -3299,7 +3299,7 @@ dependencies = [
 
 [[package]]
 name = "soundpipe-daemon"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "hex",
@@ -3318,7 +3318,7 @@ dependencies = [
 
 [[package]]
 name = "soundpipe-desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde_json",
  "soundpipe-proto",
@@ -3331,7 +3331,7 @@ dependencies = [
 
 [[package]]
 name = "soundpipe-dsp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "pkg-config",
  "soundpipe-proto",
@@ -3340,7 +3340,7 @@ dependencies = [
 
 [[package]]
 name = "soundpipe-proto"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chacha20poly1305",
  "hex",

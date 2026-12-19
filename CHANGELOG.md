@@ -3,6 +3,22 @@
 All notable changes to SoundPipe are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **2-Way Instant Panic Mute & Global Hotkey (`Ctrl+Alt+M`)**:
+  - Added `ControlMsg::SetOutputMute`, `OutputVolumeChanged.muted`, `IpcRequest::{SetOutputMute, ToggleOutputMute}`, `TelemetryTick.output_muted`, and `soundpipe-ctl mute-output <on|off|toggle>` with backward-compatible `#[serde(default)]` wire defaults.
+  - Added 5 ms post-limiter anti-pop linear slew ramp (`MultiSenderMixer::set_master_muted`) ordered before OS sink mute (and OS unmute before DSP fade-in) so subwoofers/amplifiers never pop while preserving the exact prior volume percentage across unmute.
+  - Added Desktop global shortcut `Ctrl+Alt+M` via `tauri-plugin-global-shortcut` (with non-fatal Wayland/headless fallback + tray menu fallback + Settings toggle) and `44x44px` Panic Mute buttons across Desktop Sender/Receiver and Android Sender UI + lockscreen `MediaStyle` notification.
+- **Auto-Ducking for Mic / Intercom Mode**:
+  - Added `ControlMsg::StreamOpen.is_mic` and per-frame smooth `-12 dB` ducking envelope inside `MultiSenderMixer` (`-42 dBFS` voice gate, `20 ms` attack, `700 ms` anti-pumping hold, `300 ms` release), automatically enabled when Android streams in `Mic` mode and toggleable in Desktop Settings (`auto_ducking_enabled`).
+- **Offline Pairing QR Code (Zero ML Kit / Zero Play Services)**:
+  - Added `soundpipe-proto::qr` (`soundpipe://pair?addr=...&pin=...` URI codec + flat zero-stroke SVG generator via `qrcodegen`) rendered inline beside the 6-digit PIN in the Desktop Receiver modal.
+  - Added pure-Rust `rqrr` (with `default-features = false`) Y-plane luma decoder inside `soundpipe-android-jni` (`nativeDecodeQrLuma`) paired with native Android `Camera2` `QrScannerActivity` (on-demand `CAMERA` permission only when tapping **Scan QR Code**; `BIND_ACCESSIBILITY_SERVICE` remains absent).
+
+### Fixed
+- Preserved underlying sink volume level when OS sink is muted in Linux PipeWire (`bluez_guard`, `linux_guard`) and Windows WASAPI (`win_audio/devices`, `windows_guard`), and automatically unmuted the master mixer when output volume is raised above `0%`.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
