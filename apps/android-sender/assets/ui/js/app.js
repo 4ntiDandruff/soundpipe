@@ -95,7 +95,9 @@ window.soundpipeApp = function soundpipeApp() {
     wanBufferMs: 40,
     wanBitrateKbps: 160,
     volumePct: 100,
+    outputMuted: false,
     lastVolTouchMs: 0,
+    lastMuteTouchMs: 0,
     autoMutePhone: true,
     selectedPeerId: "",
     streaming: false,
@@ -157,6 +159,9 @@ window.soundpipeApp = function soundpipeApp() {
           if (typeof t.server_volume_pct === "number" && Date.now() - this.lastVolTouchMs > 500) {
             this.volumePct = t.server_volume_pct;
           }
+          if (typeof t.server_muted === "boolean" && Date.now() - this.lastMuteTouchMs > 450) {
+            this.outputMuted = t.server_muted;
+          }
         } catch (_) {}
       };
       window.__soundpipeOnPairResult = (raw) => {
@@ -205,6 +210,15 @@ window.soundpipeApp = function soundpipeApp() {
       window.__soundpipeOnToast = (kind, msg) => {
         this.showToast(kind || "good", msg || "");
       };
+      window.__soundpipeOnQrScanned = (addr, pin) => {
+        this.pairAddr = String(addr || "").trim();
+        this.pairPin = String(pin || "").trim();
+        this.pairError = "";
+        this.openDialog("pair-dialog");
+        if (this.pairAddr && this.pairPin.length === 6) {
+          this.submitPair();
+        }
+      };
 
       const b = bridge();
       if (b && b.getStateJson) {
@@ -225,6 +239,7 @@ window.soundpipeApp = function soundpipeApp() {
       if (typeof st.wan_buffer_ms === "number") this.wanBufferMs = st.wan_buffer_ms;
       if (typeof st.wan_bitrate_kbps === "number") this.wanBitrateKbps = st.wan_bitrate_kbps;
       if (typeof st.volume_pct === "number") this.volumePct = st.volume_pct;
+      if (typeof st.muted === "boolean" && Date.now() - this.lastMuteTouchMs > 450) this.outputMuted = st.muted;
       if (typeof st.auto_mute_phone === "boolean") this.autoMutePhone = st.auto_mute_phone;
       if (Array.isArray(st.peers)) this.peers = st.peers;
       if (Array.isArray(st.discovered)) this.discovered = st.discovered;
@@ -327,8 +342,28 @@ window.soundpipeApp = function soundpipeApp() {
       }
       this.lastVolTouchMs = Date.now();
       this.volumePct = clamped;
+      if (clamped > 0 && this.outputMuted) {
+        this.outputMuted = false;
+        this.lastMuteTouchMs = Date.now();
+      }
       const b = bridge();
       if (b && b.setVolumePct) b.setVolumePct(clamped);
+    },
+
+    toggleMute() {
+      const next = !this.outputMuted;
+      this.outputMuted = next;
+      this.lastMuteTouchMs = Date.now();
+      fireHaptic("heavy");
+      const b = bridge();
+      if (b && b.setMuted) b.setMuted(next);
+    },
+
+    startQrScan() {
+      const b = bridge();
+      if (b && b.startQrScan) {
+        b.startQrScan();
+      }
     },
 
     toggleAutoMutePhone() {

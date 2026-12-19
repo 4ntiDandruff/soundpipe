@@ -163,12 +163,26 @@
                   x-text="t('mode_wan')"></button>
         </div>
 
-        <div class="px-3.5 py-2 rounded-[12px] bg-elevate flex items-center gap-3 min-h-11">
-          <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('volume_label')"></span>
+        <div class="px-2 py-1.5 rounded-[12px] bg-elevate flex items-center gap-2 min-h-12">
+          <button type="button" @click="toggleMute()" :aria-pressed="outputMuted"
+                  :aria-label="outputMuted ? t('unmute_speaker') : t('mute_speaker')"
+                  class="sp-btn w-11 h-11 rounded-[10px] flex items-center justify-center shrink-0"
+                  :class="outputMuted ? 'bg-badBg text-badInk' : 'bg-tile text-fg'">
+            <svg x-show="!outputMuted" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+              <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+            </svg>
+            <svg x-show="outputMuted" x-cloak class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM17.78 9.22a.75.75 0 1 0-1.06 1.06L18.44 12l-1.72 1.72a.75.75 0 1 0 1.06 1.06l1.72-1.72 1.72 1.72a.75.75 0 1 0 1.06-1.06L20.56 12l1.72-1.72a.75.75 0 1 0-1.06-1.06l-1.72 1.72-1.72-1.72Z"/>
+            </svg>
+          </button>
           <input type="range" min="0" max="100" step="1" class="sp-slider flex-1"
+                 :class="outputMuted ? 'opacity-45' : ''"
                  :style="`--pct:${volumePct}%`"
                  :value="volumePct" @input="setVolume($event.target.value)">
-          <span class="text-xs font-mono tabular-nums text-fg w-9 text-right" x-text="volumePct + '%'"></span>
+          <span class="text-xs font-mono tabular-nums w-10 text-right pr-1.5"
+                :class="outputMuted ? 'text-badInk font-semibold' : 'text-fg'"
+                x-text="outputMuted ? t('muted_label') : (volumePct + '%')"></span>
         </div>
 
         <button type="button" @click="runTestSound()" :disabled="testing"
@@ -257,6 +271,14 @@
       <div class="w-10 h-1 rounded-full bg-elevateHi mx-auto"></div>
       <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pair_title')"></h2>
       <p class="text-[13px] text-fg2 leading-relaxed" x-text="t('dialog_pair_hint')"></p>
+
+      <button type="button" @click="startQrScan()"
+              class="sp-btn w-full min-h-12 px-4 rounded-[12px] bg-elevate text-fg text-[14px] font-semibold flex items-center justify-center gap-2">
+        <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M3 4.875C3 3.839 3.84 3 4.875 3h4.5c1.036 0 1.875.84 1.875 1.875v4.5c0 1.036-.84 1.875-1.875 1.875h-4.5A1.875 1.875 0 0 1 3 9.375v-4.5ZM4.875 4.5a.375.375 0 0 0-.375.375v4.5c0 .207.168.375.375.375h4.5a.375.375 0 0 0 .375-.375v-4.5a.375.375 0 0 0-.375-.375h-4.5Zm7.875.375c0-1.036.84-1.875 1.875-1.875h4.5C20.16 3 21 3.84 21 4.875v4.5c0 1.036-.84 1.875-1.875 1.875h-4.5a1.875 1.875 0 0 1-1.875-1.875v-4.5Zm1.875-.375a.375.375 0 0 0-.375.375v4.5c0 .207.168.375.375.375h4.5a.375.375 0 0 0 .375-.375v-4.5a.375.375 0 0 0-.375-.375h-4.5ZM6 6.75A.75.75 0 0 1 6.75 6h.75a.75.75 0 0 1 .75.75v.75a.75.75 0 0 1-.75.75h-.75A.75.75 0 0 1 6 7.5v-.75Zm9.75 0A.75.75 0 0 1 16.5 6h.75a.75.75 0 0 1 .75.75v.75a.75.75 0 0 1-.75.75h-.75a.75.75 0 0 1-.75-.75v-.75ZM3 14.625c0-1.036.84-1.875 1.875-1.875h4.5c1.036 0 1.875.84 1.875 1.875v4.5c0 1.035-.84 1.875-1.875 1.875h-4.5A1.875 1.875 0 0 1 3 19.125v-4.5Zm1.875-.375a.375.375 0 0 0-.375.375v4.5c0 .207.168.375.375.375h4.5a.375.375 0 0 0 .375-.375v-4.5a.375.375 0 0 0-.375-.375h-4.5Zm7.875.375a.75.75 0 0 1 .75-.75h2.25a.75.75 0 0 1 .75.75v2.25a.75.75 0 0 1-.75.75h-2.25a.75.75 0 0 1-.75-.75v-2.25Zm4.5 3.75a.75.75 0 0 1 .75-.75h2.25a.75.75 0 0 1 .75.75v2.25a.75.75 0 0 1-.75.75h-2.25a.75.75 0 0 1-.75-.75v-2.25Z"/>
+        </svg>
+        <span x-text="t('scan_qr')"></span>
+      </button>
 
       <label class="block space-y-1.5">
         <span class="text-xs text-fg3" x-text="t('field_host')"></span>

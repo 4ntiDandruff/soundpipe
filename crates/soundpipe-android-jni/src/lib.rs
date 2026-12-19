@@ -1,6 +1,7 @@
 mod accumulator;
 pub mod engine;
 mod pairing_client;
+pub mod qr_scan;
 mod session_client;
 mod standalone_ops;
 
@@ -9,17 +10,18 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
-use jni::objects::{JClass, JShortArray, JString};
-use jni::sys::{jfloat, jint, jlong, jstring};
+use jni::objects::{JByteArray, JClass, JShortArray, JString};
+use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use serde::Serialize;
 use soundpipe_proto::config::PeerRecord;
 
 use crate::engine::{
-    get_remote_output_volume_sync, pair_with_receiver_sync, parse_transport_mode,
-    play_standalone_test_tone_sync, set_remote_output_volume_sync, standalone_test_telemetry,
-    SenderEngine,
+    get_remote_output_state_sync, pair_with_receiver_sync, parse_transport_mode,
+    play_standalone_test_tone_sync, set_remote_output_mute_sync,
+    set_remote_output_volume_state_sync, standalone_test_telemetry, SenderEngine,
 };
+use crate::qr_scan::decode_pairing_qr_luma;
 
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: OnceLock<RwLock<HashMap<u64, Arc<SenderEngine>>>> = OnceLock::new();
@@ -129,6 +131,7 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStartSe
     mode_str: JString,
     jitter_ms: jint,
     bitrate_kbps: jint,
+    is_mic: jboolean,
 ) -> jlong {
     let res = catch_unwind(AssertUnwindSafe(|| {
         let raw_peer = get_string(&mut env, &peer_json)?;
@@ -138,7 +141,7 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStartSe
         let mode = parse_transport_mode(&raw_mode);
         let jitter = jitter_ms.clamp(10, 120) as u16;
         let bitrate = bitrate_kbps.clamp(64, 320) as u16;
-        SenderEngine::start(peer, mode, jitter, bitrate)
+        SenderEngine::start_with_mic(peer, mode, jitter, bitrate, is_mic != 0)
     }));
 
     match res {
@@ -165,7 +168,14 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStopSes
 struct VolumeResponse {
     ok: bool,
     volume_pct: Option<u8>,
+    muted: Option<bool>,
     error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct QrDecodeResult {
+    addr: String,
+    pin: String,
 }
 
 #[no_mangle]
@@ -187,6 +197,23 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetRemo
 }
 
 #[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetRemoteMute(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    muted: jboolean,
+) {
+    if handle <= 0 {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(engine) = lookup_session(handle as u64) {
+            engine.set_remote_output_mute(muted != 0);
+        }
+    }));
+}
+
+#[no_mangle]
 pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetRemoteOutputVolumeStandalone(
     mut env: JNIEnv,
     _class: JClass,
@@ -198,22 +225,63 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetRemo
         let raw = get_string(&mut env, &peer_json)?;
         let peer: PeerRecord =
             serde_json::from_str(&raw).map_err(|e| format!("Invalid peer record: {e}"))?;
-        set_remote_output_volume_sync(peer, pct)
+        set_remote_output_volume_state_sync(peer, pct)
     }));
     let payload = match res {
-        Ok(Ok(v)) => VolumeResponse {
+        Ok(Ok((v, m))) => VolumeResponse {
             ok: true,
             volume_pct: Some(v),
+            muted: Some(m),
             error: None,
         },
         Ok(Err(e)) => VolumeResponse {
             ok: false,
             volume_pct: None,
+            muted: None,
             error: Some(e),
         },
         Err(_) => VolumeResponse {
             ok: false,
             volume_pct: None,
+            muted: None,
+            error: Some("Internal native panic".into()),
+        },
+    };
+    let json = serde_json::to_string(&payload).unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
+    to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetRemoteMuteStandalone(
+    mut env: JNIEnv,
+    _class: JClass,
+    peer_json: JString,
+    muted: jboolean,
+) -> jstring {
+    let want_muted = muted != 0;
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = get_string(&mut env, &peer_json)?;
+        let peer: PeerRecord =
+            serde_json::from_str(&raw).map_err(|e| format!("Invalid peer record: {e}"))?;
+        set_remote_output_mute_sync(peer, want_muted)
+    }));
+    let payload = match res {
+        Ok(Ok((v, m))) => VolumeResponse {
+            ok: true,
+            volume_pct: Some(v),
+            muted: Some(m),
+            error: None,
+        },
+        Ok(Err(e)) => VolumeResponse {
+            ok: false,
+            volume_pct: None,
+            muted: None,
+            error: Some(e),
+        },
+        Err(_) => VolumeResponse {
+            ok: false,
+            volume_pct: None,
+            muted: None,
             error: Some("Internal native panic".into()),
         },
     };
@@ -231,27 +299,58 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeGetRemo
         let raw = get_string(&mut env, &peer_json)?;
         let peer: PeerRecord =
             serde_json::from_str(&raw).map_err(|e| format!("Invalid peer record: {e}"))?;
-        get_remote_output_volume_sync(peer)
+        get_remote_output_state_sync(peer)
     }));
     let payload = match res {
-        Ok(Ok(v)) => VolumeResponse {
+        Ok(Ok((v, m))) => VolumeResponse {
             ok: true,
             volume_pct: Some(v),
+            muted: Some(m),
             error: None,
         },
         Ok(Err(e)) => VolumeResponse {
             ok: false,
             volume_pct: None,
+            muted: None,
             error: Some(e),
         },
         Err(_) => VolumeResponse {
             ok: false,
             volume_pct: None,
+            muted: None,
             error: Some("Internal native panic".into()),
         },
     };
     let json = serde_json::to_string(&payload).unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
     to_jstring(&env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeDecodeQrLuma(
+    env: JNIEnv,
+    _class: JClass,
+    y_plane: JByteArray,
+    width: jint,
+    height: jint,
+    row_stride: jint,
+) -> jstring {
+    if width <= 0 || height <= 0 || row_stride <= 0 {
+        return to_jstring(&env, "");
+    }
+    let decoded = catch_unwind(AssertUnwindSafe(|| -> Option<String> {
+        let raw_bytes = env.convert_byte_array(&y_plane).ok()?;
+        let (addr, pin) = decode_pairing_qr_luma(
+            &raw_bytes,
+            width as usize,
+            height as usize,
+            row_stride as usize,
+        )?;
+        serde_json::to_string(&QrDecodeResult { addr, pin }).ok()
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or_default();
+    to_jstring(&env, &decoded)
 }
 
 #[no_mangle]

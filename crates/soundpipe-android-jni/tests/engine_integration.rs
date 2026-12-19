@@ -210,3 +210,145 @@ fn test_android_pair_stream_and_standalone_test_tone_against_real_receiver() {
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+
+#[test]
+fn test_qr_luma_decoder_roundtrip_and_invalid_rejection() {
+    use soundpipe_android::qr_scan::decode_pairing_qr_luma;
+    use soundpipe_proto::qr::encode_pairing_uri;
+
+    let uri = encode_pairing_uri("192.0.2.10:47100", "482913");
+    let svg = soundpipe_proto::qr::render_qr_svg(&uri).unwrap();
+    assert!(svg.contains("<svg "));
+
+    let rasterize = |payload: &str, scale: usize, extra_stride: usize| -> (Vec<u8>, usize, usize, usize) {
+        let qr = qrcodegen::QrCode::encode_text(payload, qrcodegen::QrCodeEcc::Medium).unwrap();
+        let border = 4usize;
+        let mods = qr.size() as usize + border * 2;
+        let width = mods * scale;
+        let height = mods * scale;
+        let row_stride = width + extra_stride;
+        let mut buf = vec![255u8; height * row_stride];
+        for my in 0..qr.size() {
+            for mx in 0..qr.size() {
+                if qr.get_module(mx, my) {
+                    let bx = (mx as usize + border) * scale;
+                    let by = (my as usize + border) * scale;
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            buf[(by + dy) * row_stride + (bx + dx)] = 0u8;
+                        }
+                    }
+                }
+            }
+        }
+        (buf, width, height, row_stride)
+    };
+
+    // Rasterize pairing QR into a Camera2-style Y-plane with row_stride padding > width
+    let (y_plane, width, height, row_stride) = rasterize(&uri, 6, 16);
+    let parsed = decode_pairing_qr_luma(&y_plane, width, height, row_stride);
+    assert_eq!(
+        parsed,
+        Some(("192.0.2.10:47100".to_string(), "482913".to_string()))
+    );
+
+    // Non-SoundPipe QR must be rejected cleanly (None, never panic)
+    let (other_y, ow, oh, os) = rasterize("https://example.com", 6, 8);
+    assert_eq!(decode_pairing_qr_luma(&other_y, ow, oh, os), None);
+
+    // Truncated / empty buffers must return None safely
+    assert_eq!(decode_pairing_qr_luma(&[], 0, 0, 0), None);
+    assert_eq!(decode_pairing_qr_luma(&[0u8; 10], 100, 100, 128), None);
+}
+
+#[test]
+fn test_android_jni_2way_mute_and_mic_flag() {
+    use soundpipe_android::engine::{
+        get_remote_output_state_sync, set_remote_output_mute_sync, SenderEngine,
+    };
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "soundpipe-android-mute-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+
+    let state = DaemonState::new(tmp_dir.clone()).unwrap();
+    rt.block_on(state.publish_output_volume(75));
+    rt.block_on(state.publish_output_mute(false));
+
+    let (ctrl_addr, pin, _ctrl_srv) = rt.block_on(async {
+        let ctrl_srv = ReceiverControlServer::bind(
+            SocketAddr::from(([127, 0, 0, 1], 0)),
+            47101,
+            state.clone(),
+            KeepaliveConfig::default(),
+        )
+        .await
+        .unwrap();
+        let addr = ctrl_srv.local_addr();
+        let pin = state
+            .start_pairing(Duration::from_secs(60))
+            .await
+            .pin
+            .unwrap();
+        (addr, pin, ctrl_srv)
+    });
+
+    let peer = pair_with_receiver_sync(&ctrl_addr.to_string(), &pin, "Android-Mic-Test")
+        .expect("pairing");
+
+    // Start in Mic mode (is_mic = true)
+    let engine =
+        SenderEngine::start_with_mic(peer.clone(), TransportMode::LanPcm, 15, 160, true)
+            .expect("start mic engine");
+
+    let mut connected = false;
+    for _ in 0..40 {
+        if engine.telemetry().connected {
+            connected = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(connected, "Mic SenderEngine must connect");
+
+    // Mute from Android -> server muted=true, volume stays 75%
+    engine.set_remote_output_mute(true);
+    let mut srv_muted = false;
+    for _ in 0..30 {
+        if rt.block_on(state.current_output_mute()) {
+            srv_muted = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(srv_muted, "server must mute from Android live session");
+    assert_eq!(rt.block_on(state.current_output_volume()), 75);
+
+    // Server unmutes -> Android telemetry sees server_muted = Some(false) and volume = 75
+    rt.block_on(state.publish_output_mute(false));
+    let mut cli_unmuted = false;
+    for _ in 0..30 {
+        let t = engine.telemetry();
+        if t.server_muted == Some(false) && t.server_volume_pct == Some(75) {
+            cli_unmuted = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(cli_unmuted, "Android telemetry must receive 2-way unmute sync");
+
+    engine.stop();
+
+    // Standalone mute set/get while idle
+    let (v, m) = set_remote_output_mute_sync(peer.clone(), true).expect("standalone mute");
+    assert_eq!((v, m), (75, true));
+    let (v2, m2) = get_remote_output_state_sync(peer).expect("standalone state");
+    assert_eq!((v2, m2), (75, true));
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

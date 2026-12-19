@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicI16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI16, AtomicI8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,8 +18,9 @@ pub use crate::pairing_client::{
 };
 use crate::session_client::{open_control_session, UdpPusher, VolumeSync};
 pub use crate::standalone_ops::{
-    get_remote_output_volume_sync, play_standalone_test_tone_sync, set_remote_output_volume_sync,
-    standalone_test_telemetry,
+    get_remote_output_state_sync, get_remote_output_volume_sync, play_standalone_test_tone_sync,
+    set_remote_output_mute_sync, set_remote_output_volume_state_sync,
+    set_remote_output_volume_sync, standalone_test_telemetry,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -33,6 +34,7 @@ pub struct AndroidTelemetry {
     pub frames_sent: u64,
     pub latency_ms: f32,
     pub server_volume_pct: Option<u8>,
+    pub server_muted: Option<bool>,
     pub last_error: Option<String>,
 }
 
@@ -48,6 +50,7 @@ impl Default for AndroidTelemetry {
             frames_sent: 0,
             latency_ms: 0.0,
             server_volume_pct: None,
+            server_muted: None,
             last_error: None,
         }
     }
@@ -63,7 +66,9 @@ pub struct SenderEngine {
     telemetry: Arc<Mutex<AndroidTelemetry>>,
     target_gain_bits: Arc<AtomicU32>,
     remote_vol_tx: watch::Sender<Option<u8>>,
+    remote_mute_tx: watch::Sender<Option<bool>>,
     server_vol: Arc<AtomicI16>,
+    server_mute: Arc<AtomicI8>,
     cancel_tx: watch::Sender<bool>,
 }
 
@@ -73,6 +78,16 @@ impl SenderEngine {
         mode: TransportMode,
         jitter_ms: u16,
         bitrate_kbps: u16,
+    ) -> Result<Self, String> {
+        Self::start_with_mic(peer, mode, jitter_ms, bitrate_kbps, false)
+    }
+
+    pub fn start_with_mic(
+        peer: PeerRecord,
+        mode: TransportMode,
+        jitter_ms: u16,
+        bitrate_kbps: u16,
+        is_mic: bool,
     ) -> Result<Self, String> {
         let addr = parse_host_port(&format!("{}:{}", peer.last_addr, peer.control_port))?;
         let frame_samples = frame_samples_for_mode(mode);
@@ -93,13 +108,16 @@ impl SenderEngine {
         }));
         let target_gain_bits = Arc::new(AtomicU32::new(1.0f32.to_bits()));
         let (remote_vol_tx, remote_vol_rx) = watch::channel::<Option<u8>>(None);
+        let (remote_mute_tx, remote_mute_rx) = watch::channel::<Option<bool>>(None);
         let server_vol = Arc::new(AtomicI16::new(-1));
+        let server_mute = Arc::new(AtomicI8::new(-1));
 
         let overlay_bg = Arc::clone(&test_overlay);
         let notify_bg = Arc::clone(&test_notify);
         let telem_bg = Arc::clone(&telemetry);
         let gain_bg = Arc::clone(&target_gain_bits);
         let server_vol_bg = Arc::clone(&server_vol);
+        let server_mute_bg = Arc::clone(&server_mute);
 
         runtime.spawn(async move {
             let mut backoff = Duration::from_secs(1);
@@ -116,10 +134,13 @@ impl SenderEngine {
                     mode,
                     jitter_ms,
                     bitrate_kbps,
+                    is_mic,
                     cancel_rx.clone(),
                     VolumeSync {
                         out_vol_rx: remote_vol_rx.clone(),
+                        out_mute_rx: remote_mute_rx.clone(),
                         server_vol_out: Arc::clone(&server_vol_bg),
+                        server_mute_out: Arc::clone(&server_mute_bg),
                     },
                 )
                 .await
@@ -332,7 +353,9 @@ impl SenderEngine {
             telemetry,
             target_gain_bits,
             remote_vol_tx,
+            remote_mute_tx,
             server_vol,
+            server_mute,
             cancel_tx,
         })
     }
@@ -340,7 +363,16 @@ impl SenderEngine {
     pub fn set_remote_output_volume(&self, volume_pct: u8) {
         let clamped = volume_pct.min(100);
         self.server_vol.store(i16::from(clamped), Ordering::Relaxed);
+        if clamped > 0 && self.server_mute.load(Ordering::Relaxed) == 1 {
+            self.server_mute.store(0, Ordering::Relaxed);
+        }
         let _ = self.remote_vol_tx.send(Some(clamped));
+    }
+
+    pub fn set_remote_output_mute(&self, muted: bool) {
+        self.server_mute
+            .store(if muted { 1 } else { 0 }, Ordering::Relaxed);
+        let _ = self.remote_mute_tx.send(Some(muted));
     }
 
     pub fn set_gain(&self, linear_gain: f32) {
@@ -389,6 +421,11 @@ impl SenderEngine {
             Some(sv as u8)
         } else {
             None
+        };
+        t.server_muted = match self.server_mute.load(Ordering::Relaxed) {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
         };
         t
     }

@@ -10,11 +10,18 @@ public final class NativeBridge {
     public static native String nativePair(String hostPort, String pin, String deviceName);
 
     public static native long nativeStartSession(
-            String peerJson, String modeStr, int jitterMs, int bitrateKbps);
+            String peerJson, String modeStr, int jitterMs, int bitrateKbps, boolean isMic);
 
     public static native void nativeStopSession(long handle);
 
     public static native void nativeSetRemoteOutputVolume(long handle, int volumePct);
+
+    public static native void nativeSetRemoteMute(long handle, boolean muted);
+
+    public static native String nativeSetRemoteMuteStandalone(String peerJson, boolean muted);
+
+    public static native String nativeDecodeQrLuma(
+            byte[] yPlane, int width, int height, int rowStride);
 
     public static native String nativeSetRemoteOutputVolumeStandalone(
             String peerJson, int volumePct);

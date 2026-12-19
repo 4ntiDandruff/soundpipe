@@ -18,6 +18,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 hex = { workspace = true }
+rqrr = { version = "0.9", default-features = false }
+
+[dev-dependencies]
+qrcodegen = "1.8"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 soundpipe-daemon = { workspace = true }

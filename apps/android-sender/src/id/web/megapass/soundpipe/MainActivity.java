@@ -42,6 +42,8 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     private static final String DEVELOPER_URL = "https://megapass.web.id/teknisi/";
     private static final int REQ_PERMISSIONS = 1001;
     private static final int REQ_MEDIA_PROJECTION = 1002;
+    private static final int REQ_CAMERA_PERMISSION = 1003;
+    private static final int REQ_QR_SCAN = 1004;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bgPool = Executors.newCachedThreadPool();
@@ -51,6 +53,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     private DiscoveryManager discoveryManager;
     private Vibrator vibrator;
     private volatile int pendingStandaloneVol = -1;
+    private volatile boolean cachedServerMuted = false;
     private final Runnable sendStandaloneVolTask =
             () -> {
                 if (volExec.isShutdown() || peerStore == null) return;
@@ -92,8 +95,11 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                         JSONObject resp = new JSONObject(raw);
                         if (resp.optBoolean("ok", false) && !resp.isNull("volume_pct")) {
                             int v = Math.max(0, Math.min(100, resp.optInt("volume_pct", 100)));
-                            if (v != peerStore.getVolumePct()) {
-                                peerStore.setVolumePct(v);
+                            boolean m = resp.optBoolean("muted", false);
+                            boolean changed = v != peerStore.getVolumePct() || m != cachedServerMuted;
+                            peerStore.setVolumePct(v);
+                            cachedServerMuted = m;
+                            if (changed) {
                                 runOnUiThread(this::pushStateToWebView);
                             }
                         }
@@ -149,6 +155,9 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     private void dispatchVolumeChange(int pct) {
         int clamped = Math.max(0, Math.min(100, pct));
         peerStore.setVolumePct(clamped);
+        if (clamped > 0 && cachedServerMuted) {
+            cachedServerMuted = false;
+        }
         SoundPipeService svc = SoundPipeService.getInstance();
         if (svc != null && SoundPipeService.isRunningStreaming()) {
             svc.applyVolumePct(clamped, true);
@@ -158,6 +167,43 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             mainHandler.postDelayed(sendStandaloneVolTask, 70L);
             pushStateToWebView();
         }
+    }
+
+    private void dispatchMuteChange(boolean muted) {
+        cachedServerMuted = muted;
+        SoundPipeService svc = SoundPipeService.getInstance();
+        if (svc != null && SoundPipeService.isRunningStreaming()) {
+            svc.applyMuted(muted);
+            return;
+        }
+        pushStateToWebView();
+        if (volExec.isShutdown() || peerStore == null) return;
+        JSONObject peer = peerStore.findPeer(peerStore.getSelectedPeerId());
+        if (peer == null) return;
+        volExec.execute(
+                () -> {
+                    String raw = NativeBridge.nativeSetRemoteMuteStandalone(peer.toString(), muted);
+                    try {
+                        JSONObject resp = new JSONObject(raw);
+                        if (resp.optBoolean("ok", false)) {
+                            if (!resp.isNull("volume_pct")) {
+                                peerStore.setVolumePct(
+                                        Math.max(0, Math.min(100, resp.optInt("volume_pct", 100))));
+                            }
+                            cachedServerMuted = resp.optBoolean("muted", muted);
+                            runOnUiThread(this::pushStateToWebView);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                });
+    }
+
+    private void launchQrScanner() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.CAMERA}, REQ_CAMERA_PERMISSION);
+            return;
+        }
+        startActivityForResult(new Intent(this, QrScannerActivity.class), REQ_QR_SCAN);
     }
 
     private String pendingStartPeerId = "";
@@ -323,6 +369,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             obj.put("wan_buffer_ms", peerStore.getWanBufferMs());
             obj.put("wan_bitrate_kbps", peerStore.getWanBitrateKbps());
             obj.put("volume_pct", active ? svc.getActiveVolumePct() : peerStore.getVolumePct());
+            obj.put("muted", active ? svc.isActiveMuted() : cachedServerMuted);
             obj.put("auto_mute_phone", peerStore.getAutoMutePhone());
             obj.put(
                     "selected_peer_id",
@@ -432,6 +479,14 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     public void onRequestPermissionsResult(
             int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CAMERA_PERMISSION) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                startActivityForResult(new Intent(this, QrScannerActivity.class), REQ_QR_SCAN);
+            } else {
+                pushToast("bad", "Camera permission is required to scan QR");
+            }
+            return;
+        }
         if (requestCode != REQ_PERMISSIONS) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -445,6 +500,21 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_QR_SCAN) {
+            if (resultCode == RESULT_OK && data != null) {
+                String addr = data.getStringExtra(QrScannerActivity.EXTRA_ADDR);
+                String pin = data.getStringExtra(QrScannerActivity.EXTRA_PIN);
+                if (addr != null && pin != null && !addr.isEmpty() && pin.length() == 6) {
+                    evalJs(
+                            "window.__soundpipeOnQrScanned && window.__soundpipeOnQrScanned("
+                                    + JSONObject.quote(addr)
+                                    + ","
+                                    + JSONObject.quote(pin)
+                                    + ");");
+                }
+            }
+            return;
+        }
         if (requestCode != REQ_MEDIA_PROJECTION) return;
         if (resultCode != RESULT_OK || data == null) {
             pushToast("bad", "Media audio permission cancelled");
@@ -685,6 +755,16 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         @JavascriptInterface
         public void setVolumePct(int pct) {
             host.runOnUiThread(() -> host.dispatchVolumeChange(pct));
+        }
+
+        @JavascriptInterface
+        public void setMuted(boolean muted) {
+            host.runOnUiThread(() -> host.dispatchMuteChange(muted));
+        }
+
+        @JavascriptInterface
+        public void startQrScan() {
+            host.runOnUiThread(host::launchQrScanner);
         }
 
         @JavascriptInterface

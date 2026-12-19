@@ -49,9 +49,12 @@ public final class SoundPipeService extends Service {
     public static final String ACTION_SET_VOLUME = "id.web.megapass.soundpipe.ACTION_SET_VOLUME";
     public static final String ACTION_VOL_UP = "id.web.megapass.soundpipe.ACTION_VOL_UP";
     public static final String ACTION_VOL_DOWN = "id.web.megapass.soundpipe.ACTION_VOL_DOWN";
+    public static final String ACTION_TOGGLE_MUTE = "id.web.megapass.soundpipe.ACTION_TOGGLE_MUTE";
+    public static final String ACTION_SET_MUTE = "id.web.megapass.soundpipe.ACTION_SET_MUTE";
 
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_VOLUME_PCT = "volume_pct";
+    public static final String EXTRA_MUTED = "muted";
     public static final String EXTRA_SOURCE_MODE = "source_mode";
     public static final String EXTRA_TRANSPORT_MODE = "transport_mode";
     public static final String EXTRA_RESULT_CODE = "result_code";
@@ -90,6 +93,7 @@ public final class SoundPipeService extends Service {
     private boolean volumeGuardRegistered = false;
     private volatile long lastMuteEnforceMs = 0L;
     private volatile long lastLocalVolEditMs = 0L;
+    private volatile long lastLocalMuteEditMs = 0L;
     private int savedPhoneMediaVolume = -1;
     private boolean phoneSpeakerMutedByUs = false;
 
@@ -100,6 +104,7 @@ public final class SoundPipeService extends Service {
     private volatile String activeSourceMode = "media";
     private volatile String activeTransportMode = "lan_pcm";
     private volatile int activeVolumePct = 100;
+    private volatile boolean activeMuted = false;
 
     public static void setCallback(Callback cb) {
         uiCallback = cb;
@@ -130,6 +135,21 @@ public final class SoundPipeService extends Service {
         return activeVolumePct;
     }
 
+    public boolean isActiveMuted() {
+        return activeMuted;
+    }
+
+    public void applyMuted(boolean muted) {
+        this.lastLocalMuteEditMs = System.currentTimeMillis();
+        this.activeMuted = muted;
+        long h = this.nativeHandle;
+        if (h != 0) {
+            NativeBridge.nativeSetRemoteMute(h, muted);
+        }
+        syncVolumeWidgets(this.activeVolumePct);
+        notifyStateChanged();
+    }
+
     public static float cubicGainFromPct(int pct) {
         int c = Math.max(0, Math.min(100, pct));
         float v = c / 100.0f;
@@ -140,6 +160,10 @@ public final class SoundPipeService extends Service {
         int clamped = Math.max(0, Math.min(100, pct));
         this.lastLocalVolEditMs = System.currentTimeMillis();
         this.activeVolumePct = clamped;
+        if (clamped > 0 && this.activeMuted) {
+            this.lastLocalMuteEditMs = System.currentTimeMillis();
+            this.activeMuted = false;
+        }
         if (persist && peerStore != null) {
             peerStore.setVolumePct(clamped);
         }
@@ -174,18 +198,30 @@ public final class SoundPipeService extends Service {
 
     private void syncServerVolumeFromTelemetryJson(String rawJson) {
         if (rawJson == null || rawJson.isEmpty()) return;
-        if (System.currentTimeMillis() - lastLocalVolEditMs < 500L) return;
+        long now = System.currentTimeMillis();
         try {
             JSONObject obj = new JSONObject(rawJson);
-            if (!obj.isNull("server_volume_pct")) {
+            boolean updated = false;
+            if (now - lastLocalVolEditMs >= 500L && !obj.isNull("server_volume_pct")) {
                 int srvVol = Math.max(0, Math.min(100, obj.optInt("server_volume_pct", activeVolumePct)));
                 if (srvVol != activeVolumePct) {
                     activeVolumePct = srvVol;
                     if (peerStore != null) {
                         peerStore.setVolumePct(srvVol);
                     }
-                    syncVolumeWidgets(srvVol);
+                    updated = true;
                 }
+            }
+            if (now - lastLocalMuteEditMs >= 450L && !obj.isNull("server_muted")) {
+                boolean srvMuted = obj.optBoolean("server_muted", activeMuted);
+                if (srvMuted != activeMuted) {
+                    activeMuted = srvMuted;
+                    updated = true;
+                }
+            }
+            if (updated) {
+                syncVolumeWidgets(activeVolumePct);
+                notifyStateChanged();
             }
         } catch (Exception ignored) {
         }
@@ -513,6 +549,16 @@ public final class SoundPipeService extends Service {
             adjustVolumeByStep(-10);
             return START_STICKY;
         }
+        if (ACTION_TOGGLE_MUTE.equals(action)) {
+            applyMuted(!activeMuted);
+            triggerTickHaptic();
+            return START_STICKY;
+        }
+        if (ACTION_SET_MUTE.equals(action)) {
+            boolean muted = intent.getBooleanExtra(EXTRA_MUTED, false);
+            applyMuted(muted);
+            return START_STICKY;
+        }
         if (ACTION_START.equals(action)) {
             handleStart(intent);
             return START_STICKY;
@@ -562,7 +608,11 @@ public final class SoundPipeService extends Service {
             int bitrateKbps = peerStore.getWanBitrateKbps();
             long handle =
                     NativeBridge.nativeStartSession(
-                            peer.toString(), transportMode, jitterMs, bitrateKbps);
+                            peer.toString(),
+                            transportMode,
+                            jitterMs,
+                            bitrateKbps,
+                            "mic".equals(sourceMode));
             if (handle == 0) {
                 Log.e(TAG, "Native sender session returned handle 0");
                 releaseLocks();
@@ -665,6 +715,29 @@ public final class SoundPipeService extends Service {
                             notifyError(msg);
                             mainHandler.post(this::stopEverythingAndSelf);
                         });
+                // Reopen control session with is_mic=true so server activates Auto-Ducking
+                JSONObject peer = peerStore.findPeer(activePeerId);
+                if (peer != null) {
+                    int jitterMs =
+                            "wan_opus".equals(activeTransportMode)
+                                    ? peerStore.getWanBufferMs()
+                                    : peerStore.getLanBufferMs();
+                    long micHandle =
+                            NativeBridge.nativeStartSession(
+                                    peer.toString(),
+                                    activeTransportMode,
+                                    jitterMs,
+                                    peerStore.getWanBitrateKbps(),
+                                    true);
+                    if (micHandle != 0) {
+                        long oldHandle = nativeHandle;
+                        nativeHandle = micHandle;
+                        NativeBridge.nativeSetGain(micHandle, 1.0f);
+                        if (oldHandle != 0) {
+                            NativeBridge.nativeStopSession(oldHandle);
+                        }
+                    }
+                }
                 activeSourceMode = "mic";
                 restorePhoneSpeakerLocked();
                 peerStore.setSourceMode("mic");
@@ -691,7 +764,11 @@ public final class SoundPipeService extends Service {
                             : peerStore.getLanBufferMs();
             long nextHandle =
                     NativeBridge.nativeStartSession(
-                            peer.toString(), nextMode, jitterMs, peerStore.getWanBitrateKbps());
+                            peer.toString(),
+                            nextMode,
+                            jitterMs,
+                            peerStore.getWanBitrateKbps(),
+                            "mic".equals(activeSourceMode));
             if (nextHandle == 0) {
                 notifyError("Failed to switch transport mode");
                 stopEverythingAndSelf();
@@ -725,7 +802,8 @@ public final class SoundPipeService extends Service {
                             peer.toString(),
                             activeTransportMode,
                             jitterMs,
-                            peerStore.getWanBitrateKbps());
+                            peerStore.getWanBitrateKbps(),
+                            "mic".equals(activeSourceMode));
             if (nextHandle == 0) {
                 notifyError("Failed to switch receiver");
                 return;
@@ -937,11 +1015,19 @@ public final class SoundPipeService extends Service {
                 PendingIntent.getService(
                         this, 3, volUpIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
+        Intent muteIntent = new Intent(this, SoundPipeService.class);
+        muteIntent.setAction(ACTION_TOGGLE_MUTE);
+        PendingIntent mutePi =
+                PendingIntent.getService(
+                        this, 4, muteIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
         String srcLabel = "mic".equals(sourceMode) ? "Mic" : "Media";
+        String titleVol = activeMuted ? "Muted" : ("Vol " + activeVolumePct + "%");
+        String muteActionLabel = activeMuted ? "Unmute" : "Mute";
         Notification.Builder nb =
                 new Notification.Builder(this, CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_stat_soundpipe)
-                        .setContentTitle("SoundPipe · Vol " + activeVolumePct + "%")
+                        .setContentTitle("SoundPipe · " + titleVol)
                         .setContentText("Streaming " + srcLabel + " to " + peerName)
                         .setCategory(Notification.CATEGORY_TRANSPORT)
                         .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -951,6 +1037,7 @@ public final class SoundPipeService extends Service {
                         .setContentIntent(openPi)
                         .addAction(new Notification.Action.Builder(null, "Vol -", volDownPi).build())
                         .addAction(new Notification.Action.Builder(null, "Vol +", volUpPi).build())
+                        .addAction(new Notification.Action.Builder(null, muteActionLabel, mutePi).build())
                         .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             nb.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);

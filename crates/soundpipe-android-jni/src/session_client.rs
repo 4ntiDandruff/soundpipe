@@ -1,6 +1,6 @@
 use soundpipe_proto::net_opt::tune_media_udp_socket;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicI16, Ordering};
+use std::sync::atomic::{AtomicI16, AtomicI8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -112,49 +112,49 @@ async fn connect_and_authenticate(
     Ok((stream, psk, client_nonce, server_nonce))
 }
 
-pub(crate) async fn send_standalone_volume_cmd(
+pub(crate) async fn send_standalone_output_cmd(
     addr: SocketAddr,
     peer: &PeerRecord,
-    set_pct: Option<u8>,
-) -> Result<u8, String> {
+    msg: ControlMsg,
+) -> Result<(u8, bool), String> {
     let (mut stream, _, _, _) = connect_and_authenticate(addr, peer).await?;
-    let msg = match set_pct {
-        Some(pct) => ControlMsg::SetOutputVolume {
-            volume_pct: pct.min(100),
-        },
-        None => ControlMsg::GetOutputVolume,
-    };
     write_frame(&mut stream, &msg)
         .await
-        .map_err(|e| format!("Volume command write failed: {e}"))?;
+        .map_err(|e| format!("Output command write failed: {e}"))?;
     let reply = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut stream))
         .await
-        .map_err(|_| "Volume response timeout".to_string())?
-        .map_err(|e| format!("Volume response failed: {e}"))?;
+        .map_err(|_| "Output response timeout".to_string())?
+        .map_err(|e| format!("Output response failed: {e}"))?;
     match reply {
-        ControlMsg::OutputVolumeChanged { volume_pct } => Ok(volume_pct.min(100)),
+        ControlMsg::OutputVolumeChanged { volume_pct, muted } => Ok((volume_pct.min(100), muted)),
         ControlMsg::Error { code, message } => Err(format!("{code}: {message}")),
-        _ => Err("Unexpected volume response".to_string()),
+        _ => Err("Unexpected output response".to_string()),
     }
 }
 
 pub(crate) struct VolumeSync {
     pub(crate) out_vol_rx: watch::Receiver<Option<u8>>,
+    pub(crate) out_mute_rx: watch::Receiver<Option<bool>>,
     pub(crate) server_vol_out: Arc<AtomicI16>,
+    pub(crate) server_mute_out: Arc<AtomicI8>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn open_control_session(
     addr: SocketAddr,
     peer: &PeerRecord,
     mode: TransportMode,
     jitter_ms: u16,
     bitrate_kbps: u16,
+    is_mic: bool,
     mut ext_cancel: watch::Receiver<bool>,
     vol_sync: VolumeSync,
 ) -> Result<OpenedSession, String> {
     let VolumeSync {
         mut out_vol_rx,
+        mut out_mute_rx,
         server_vol_out,
+        server_mute_out,
     } = vol_sync;
     let (mut stream, psk, client_nonce, server_nonce) =
         connect_and_authenticate(addr, peer).await?;
@@ -173,6 +173,7 @@ pub(crate) async fn open_control_session(
             frame_ms,
             target_jitter_ms: jitter_ms,
             bitrate_kbps,
+            is_mic,
         },
     )
     .await
@@ -204,6 +205,7 @@ pub(crate) async fn open_control_session(
         let mut last_seen = Instant::now();
         let mut last_vol_sent = Instant::now() - Duration::from_secs(1);
         let _ = out_vol_rx.borrow_and_update();
+        let _ = out_mute_rx.borrow_and_update();
         loop {
             tokio::select! {
                 biased;
@@ -215,6 +217,16 @@ pub(crate) async fn open_control_session(
                 _ = ext_cancel.changed() => {
                     if *ext_cancel.borrow() {
                         break;
+                    }
+                }
+                res = out_mute_rx.changed() => {
+                    if res.is_ok() {
+                        let req_mute = *out_mute_rx.borrow_and_update();
+                        if let Some(muted) = req_mute {
+                            if write_frame(&mut stream, &ControlMsg::SetOutputMute { muted }).await.is_err() {
+                                break;
+                            }
+                        }
                     }
                 }
                 res = out_vol_rx.changed() => {
@@ -249,9 +261,10 @@ pub(crate) async fn open_control_session(
                                 break;
                             }
                         }
-                        Ok(ControlMsg::OutputVolumeChanged { volume_pct }) => {
+                        Ok(ControlMsg::OutputVolumeChanged { volume_pct, muted }) => {
                             last_seen = Instant::now();
                             server_vol_out.store(i16::from(volume_pct.min(100)), Ordering::Relaxed);
+                            server_mute_out.store(if muted { 1 } else { 0 }, Ordering::Relaxed);
                         }
                         Ok(_) => {
                             last_seen = Instant::now();
