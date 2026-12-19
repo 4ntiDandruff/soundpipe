@@ -481,3 +481,51 @@ async fn test_concurrent_pairing_enforces_single_use_pin_and_hides_test_tone_sen
     ctrl.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_sender_control_wait_closed_wakes_immediately_on_receiver_shutdown() {
+    let dir = std::env::temp_dir().join(format!("sp-idle-close-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let state = soundpipe_daemon::state::DaemonState::new(dir.clone()).unwrap();
+    let ctrl_srv = soundpipe_daemon::net_control::ReceiverControlServer::bind(
+        std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+        47101,
+        state.clone(),
+        soundpipe_daemon::net_control::KeepaliveConfig::default(),
+    )
+    .await
+    .unwrap();
+    let addr = ctrl_srv.local_addr();
+    let pin = state
+        .start_pairing(std::time::Duration::from_secs(60))
+        .await
+        .pin
+        .unwrap();
+    let peer = soundpipe_daemon::net_control::SenderControlClient::pair(addr, &pin, "idle-sender")
+        .await
+        .unwrap();
+
+    let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    let mut sender_ctrl = soundpipe_daemon::net_control::SenderControlClient::connect(
+        addr,
+        &peer,
+        TransportMode::LanPcm,
+        15,
+        160,
+        soundpipe_daemon::net_control::KeepaliveConfig::default(),
+        cancel_rx,
+    )
+    .await
+    .unwrap();
+
+    // Shut down receiver while sender is completely silent (zero audio frames sent)
+    ctrl_srv.shutdown();
+    tokio::time::timeout(std::time::Duration::from_secs(2), sender_ctrl.wait_closed())
+        .await
+        .expect("wait_closed must wake immediately when receiver drops TCP");
+    assert!(sender_ctrl.is_finished());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

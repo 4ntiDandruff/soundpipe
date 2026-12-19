@@ -125,30 +125,106 @@ pub fn default_socket_path() -> PathBuf {
     PathBuf::from("/tmp/soundpipe.sock")
 }
 
+pub fn backup_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".bak");
+    PathBuf::from(os)
+}
+
 pub fn load_config(path: &Path) -> Result<AppConfig, ProtoError> {
-    if !path.exists() {
-        return Ok(AppConfig::default());
+    let bak = backup_path(path);
+    if path.exists() {
+        let primary = fs::read_to_string(path)
+            .map_err(ProtoError::from)
+            .and_then(|raw| toml::from_str::<AppConfig>(&raw).map_err(ProtoError::from));
+        match primary {
+            Ok(cfg) => return Ok(cfg),
+            Err(err) => {
+                if bak.exists() {
+                    if let Ok(raw) = fs::read_to_string(&bak) {
+                        if let Ok(cfg) = toml::from_str::<AppConfig>(&raw) {
+                            return Ok(cfg);
+                        }
+                    }
+                }
+                return Err(err);
+            }
+        }
     }
-    let raw = fs::read_to_string(path)?;
-    Ok(toml::from_str(&raw)?)
+    if bak.exists() {
+        if let Ok(raw) = fs::read_to_string(&bak) {
+            if let Ok(cfg) = toml::from_str::<AppConfig>(&raw) {
+                return Ok(cfg);
+            }
+        }
+    }
+    Ok(AppConfig::default())
 }
 
 pub fn save_config_atomic(path: &Path, cfg: &AppConfig) -> Result<(), ProtoError> {
     let serialized = toml::to_string_pretty(cfg)?;
-    write_atomic(path, serialized.as_bytes(), 0o644)
+    let bak = backup_path(path);
+    let mut backed_up_prev = false;
+    if let Ok(prev) = fs::read_to_string(path) {
+        if toml::from_str::<AppConfig>(&prev).is_ok() {
+            let _ = write_atomic(&bak, prev.as_bytes(), 0o644);
+            backed_up_prev = true;
+        }
+    }
+    write_atomic(path, serialized.as_bytes(), 0o644)?;
+    if !backed_up_prev {
+        let _ = write_atomic(&bak, serialized.as_bytes(), 0o644);
+    }
+    Ok(())
 }
 
 pub fn load_peers(path: &Path) -> Result<Vec<PeerRecord>, ProtoError> {
-    if !path.exists() {
-        return Ok(Vec::new());
+    let bak = backup_path(path);
+    if path.exists() {
+        let primary = fs::read_to_string(path)
+            .map_err(ProtoError::from)
+            .and_then(|raw| {
+                serde_json::from_str::<Vec<PeerRecord>>(&raw).map_err(ProtoError::from)
+            });
+        match primary {
+            Ok(peers) => return Ok(peers),
+            Err(err) => {
+                if bak.exists() {
+                    if let Ok(raw) = fs::read_to_string(&bak) {
+                        if let Ok(peers) = serde_json::from_str::<Vec<PeerRecord>>(&raw) {
+                            return Ok(peers);
+                        }
+                    }
+                }
+                return Err(err);
+            }
+        }
     }
-    let raw = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&raw)?)
+    if bak.exists() {
+        if let Ok(raw) = fs::read_to_string(&bak) {
+            if let Ok(peers) = serde_json::from_str::<Vec<PeerRecord>>(&raw) {
+                return Ok(peers);
+            }
+        }
+    }
+    Ok(Vec::new())
 }
 
 pub fn save_peers_atomic(path: &Path, peers: &[PeerRecord]) -> Result<(), ProtoError> {
     let serialized = serde_json::to_vec_pretty(peers)?;
-    write_atomic(path, &serialized, 0o600)
+    let bak = backup_path(path);
+    let mut backed_up_prev = false;
+    if let Ok(prev) = fs::read(path) {
+        if serde_json::from_slice::<Vec<PeerRecord>>(&prev).is_ok() {
+            let _ = write_atomic(&bak, &prev, 0o600);
+            backed_up_prev = true;
+        }
+    }
+    write_atomic(path, &serialized, 0o600)?;
+    if !backed_up_prev {
+        let _ = write_atomic(&bak, &serialized, 0o600);
+    }
+    Ok(())
 }
 
 fn write_atomic(path: &Path, content: &[u8], mode: u32) -> Result<(), ProtoError> {

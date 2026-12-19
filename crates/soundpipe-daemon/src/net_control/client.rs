@@ -21,12 +21,17 @@ use crate::DaemonError;
 pub struct ActiveSenderControl {
     pub session: ActiveSessionInfo,
     cancel_tx: watch::Sender<bool>,
+    closed_rx: watch::Receiver<bool>,
     task: JoinHandle<()>,
 }
 
 impl ActiveSenderControl {
     pub fn is_finished(&self) -> bool {
         self.task.is_finished()
+    }
+
+    pub async fn wait_closed(&mut self) {
+        let _ = self.closed_rx.wait_for(|&closed| closed).await;
     }
 
     pub fn shutdown(self) {
@@ -255,6 +260,7 @@ impl SenderControlClient {
         };
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        let (closed_tx, closed_rx) = watch::channel(false);
         let task = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(keepalive.ping_interval);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -299,11 +305,13 @@ impl SenderControlClient {
                     }
                 }
             }
+            let _ = closed_tx.send(true);
         });
 
         Ok(ActiveSenderControl {
             session,
             cancel_tx,
+            closed_rx,
             task,
         })
     }

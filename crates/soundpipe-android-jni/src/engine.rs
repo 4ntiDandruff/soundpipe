@@ -93,7 +93,7 @@ impl SenderEngine {
             let frame_dur = Duration::from_millis(if frame_samples <= 240 { 5 } else { 10 });
 
             while !*cancel_rx.borrow() {
-                let sess = match open_control_session(
+                let mut sess = match open_control_session(
                     addr,
                     &peer,
                     mode,
@@ -158,6 +158,13 @@ impl SenderEngine {
                                 }
                                 None
                             }
+                            _ = sess.wait_closed() => {
+                                if let Ok(mut t) = telem_bg.lock() {
+                                    t.connected = false;
+                                    t.last_error = Some("Connection lost; reconnecting".to_string());
+                                }
+                                break;
+                            }
                             chunk_opt = frame_rx.recv() => {
                                 let Some(mut chunk) = chunk_opt else {
                                     sess.shutdown();
@@ -186,6 +193,13 @@ impl SenderEngine {
                                     return;
                                 }
                                 None
+                            }
+                            _ = sess.wait_closed() => {
+                                if let Ok(mut t) = telem_bg.lock() {
+                                    t.connected = false;
+                                    t.last_error = Some("Connection lost; reconnecting".to_string());
+                                }
+                                break;
                             }
                             _ = notify_bg.notified() => {
                                 idle_pace.reset();

@@ -14,7 +14,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["Hizam Nahari <hizam@megapass.id>"]
-repository = "https://github.com/hizam/soundpipe"
+repository = "https://github.com/4ntiDandruff/soundpipe"
 
 [workspace.dependencies]
 soundpipe-proto = { path = "crates/soundpipe-proto" }

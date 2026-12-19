@@ -24,12 +24,17 @@ pub(crate) struct OpenedSession {
     session_key: [u8; 32],
     media_addr: SocketAddr,
     control_cancel: watch::Sender<bool>,
+    closed_rx: watch::Receiver<bool>,
     control_task: tokio::task::JoinHandle<()>,
 }
 
 impl OpenedSession {
     pub(crate) fn is_finished(&self) -> bool {
         self.control_task.is_finished()
+    }
+
+    pub(crate) async fn wait_closed(&mut self) {
+        let _ = self.closed_rx.wait_for(|&closed| closed).await;
     }
 
     pub(crate) fn shutdown(self) {
@@ -144,6 +149,7 @@ pub(crate) async fn open_control_session(
     let media_addr = SocketAddr::new(addr.ip(), udp_port);
 
     let (control_cancel, mut cancel_rx) = watch::channel(false);
+    let (closed_tx, closed_rx) = watch::channel(false);
     let control_task = tokio::spawn(async move {
         let mut ticker = tokio::time::interval(PING_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -185,6 +191,7 @@ pub(crate) async fn open_control_session(
                 }
             }
         }
+        let _ = closed_tx.send(true);
     });
 
     Ok(OpenedSession {
@@ -193,6 +200,7 @@ pub(crate) async fn open_control_session(
         session_key,
         media_addr,
         control_cancel,
+        closed_rx,
         control_task,
     })
 }

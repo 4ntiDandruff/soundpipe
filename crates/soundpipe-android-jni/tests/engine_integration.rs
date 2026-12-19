@@ -32,7 +32,7 @@ fn test_android_pair_stream_and_standalone_test_tone_against_real_receiver() {
     save_config_atomic(&tmp_dir.join("config.toml"), &cfg).expect("save cfg");
     let state = DaemonState::new(tmp_dir.clone()).expect("DaemonState::new");
 
-    let (ctrl_addr, pin, _udp_rx, _ctrl_srv) = rt.block_on(async {
+    let (ctrl_addr, pin, _udp_rx, ctrl_srv) = rt.block_on(async {
         let udp_rx = UdpMediaReceiver::bind(
             SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             Arc::clone(&state.sessions),
@@ -120,11 +120,26 @@ fn test_android_pair_stream_and_standalone_test_tone_against_real_receiver() {
     // Trigger live test tone while streaming
     engine.trigger_test_tone().expect("live test tone");
     std::thread::sleep(Duration::from_millis(120));
-    engine.stop();
 
-    // 3. Verify standalone one-shot test tone works over WanOpus even when not streaming
+    // 3. Verify standalone one-shot test tone works over WanOpus while receiver is live
     play_standalone_test_tone_sync(peer, TransportMode::WanOpus, 40, 160)
         .expect("standalone WanOpus test tone must succeed");
+
+    // 4. Verify idle disconnect detection: shut down receiver with zero new audio frames pushed
+    ctrl_srv.shutdown();
+    let mut disconnected = false;
+    for _ in 0..40 {
+        if !engine.telemetry().connected {
+            disconnected = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        disconnected,
+        "Android SenderEngine must detect Receiver shutdown while completely idle"
+    );
+    engine.stop();
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }

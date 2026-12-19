@@ -2,7 +2,10 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
-use soundpipe_proto::config::{load_peers, save_peers_atomic, PeerRecord};
+use soundpipe_proto::config::{
+    backup_path, load_config, load_peers, save_config_atomic, save_peers_atomic, AppConfig,
+    PeerRecord,
+};
 use soundpipe_proto::control::{read_frame, write_frame, ControlMsg, MAX_CONTROL_FRAME};
 use soundpipe_proto::crypto::{derive_session_key, ReplayWindow, SessionCipher};
 use soundpipe_proto::ipc::TransportMode;
@@ -187,6 +190,32 @@ fn test_peers_atomic_save_sets_0600() {
     assert_eq!(mode, 0o600);
     let loaded = load_peers(&path).unwrap();
     assert_eq!(loaded, peers);
+
+    let bak = backup_path(&path);
+    assert!(bak.exists(), "peers.json.bak must be written atomically");
+    let bak_mode = std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777;
+    assert_eq!(bak_mode, 0o600);
+
+    // Corrupt primary peers.json -> automatic fallback to .bak
+    std::fs::write(&path, b"{broken json").unwrap();
+    assert_eq!(load_peers(&path).unwrap(), peers);
+
+    // If both primary and backup are corrupt -> surface error (never silently swallow)
+    std::fs::write(&bak, b"{also broken").unwrap();
+    assert!(load_peers(&path).is_err());
+
+    // Verify config.toml backup & recovery on missing primary
+    let cfg_path = dir.path().join("config.toml");
+    let cfg = AppConfig {
+        device_name: "bench-node".to_string(),
+        lan_buffer_ms: 20,
+        ..AppConfig::default()
+    };
+    save_config_atomic(&cfg_path, &cfg).unwrap();
+    let cfg_bak = backup_path(&cfg_path);
+    assert!(cfg_bak.exists());
+    std::fs::remove_file(&cfg_path).unwrap();
+    assert_eq!(load_config(&cfg_path).unwrap(), cfg);
 }
 
 #[test]

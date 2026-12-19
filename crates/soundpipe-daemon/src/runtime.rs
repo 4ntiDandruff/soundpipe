@@ -501,7 +501,7 @@ impl DaemonRuntime {
                     break;
                 }
 
-                let ctrl = match SenderControlClient::connect(
+                let mut ctrl = match SenderControlClient::connect(
                     ctrl_addr,
                     &peer_clone,
                     mode,
@@ -575,6 +575,11 @@ impl DaemonRuntime {
                                     return;
                                 }
                             }
+                            _ = ctrl.wait_closed() => {
+                                let mut guard = st.inner.write().await;
+                                guard.sender_telemetry.connected = false;
+                                break;
+                            }
                             chunk_opt = frame_rx.recv() => {
                                 let Some(mut chunk) = chunk_opt else {
                                     ctrl.shutdown();
@@ -606,6 +611,11 @@ impl DaemonRuntime {
                                     return;
                                 }
                             }
+                            _ = ctrl.wait_closed() => {
+                                let mut guard = st.inner.write().await;
+                                guard.sender_telemetry.connected = false;
+                                break;
+                            }
                             _ = notify_bg.notified() => {
                                 idle_pace.reset();
                                 continue;
@@ -621,12 +631,16 @@ impl DaemonRuntime {
                     }
 
                     if ctrl.is_finished() {
+                        let mut guard = st.inner.write().await;
+                        guard.sender_telemetry.connected = false;
                         break;
                     }
                     let Some(chunk) = out_chunk else {
                         continue;
                     };
                     if udp.send_pcm_frame(&chunk).await.is_err() {
+                        let mut guard = st.inner.write().await;
+                        guard.sender_telemetry.connected = false;
                         break;
                     }
                     frame_counter = frame_counter.wrapping_add(1);
