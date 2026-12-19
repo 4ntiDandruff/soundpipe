@@ -90,7 +90,7 @@ impl MmcssProAudioGuard {
         let task_name: Vec<u16> = "Pro Audio\0".encode_utf16().collect();
         let handle = unsafe {
             AvSetMmThreadCharacteristicsW(PCWSTR(task_name.as_ptr()), &mut task_idx)
-                .unwrap_or(HANDLE::default())
+                .unwrap_or_default()
         };
         Self { handle }
     }
