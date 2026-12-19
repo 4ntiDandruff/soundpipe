@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.provider.Settings;
 import android.util.Log;
@@ -657,6 +658,26 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                                 host.pushToast("bad", "Battery settings unavailable");
                             }
                         }
+                    });
+        }
+
+        @JavascriptInterface
+        public void haptic(String style) {
+            host.runOnUiThread(
+                    () -> {
+                        if (host.webView == null) return;
+                        int code;
+                        if ("tick".equals(style)) {
+                            code = HapticFeedbackConstants.CLOCK_TICK;
+                        } else if ("heavy".equals(style)) {
+                            code =
+                                    Build.VERSION.SDK_INT >= 30
+                                            ? HapticFeedbackConstants.CONFIRM
+                                            : HapticFeedbackConstants.CONTEXT_CLICK;
+                        } else {
+                            code = HapticFeedbackConstants.KEYBOARD_TAP;
+                        }
+                        host.webView.performHapticFeedback(code);
                     });
         }
 

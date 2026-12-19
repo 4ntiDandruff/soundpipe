@@ -14,6 +14,67 @@ function meterColor(db) {
   return "var(--meter-good)";
 }
 
+function fireHaptic(style) {
+  const b = bridge();
+  if (b && b.haptic) {
+    try { b.haptic(style || "tap"); } catch (_) {}
+  }
+}
+
+function spawnTouchWave(e) {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const btn = e.target && e.target.closest ? e.target.closest(".sp-btn, .sp-power-btn") : null;
+  if (!btn || btn.disabled) return;
+  const rect = btn.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const wave = document.createElement("span");
+  wave.className = "sp-ink";
+  const size = Math.max(rect.width, rect.height);
+  const x = typeof e.clientX === "number" && e.clientX > 0 ? e.clientX - rect.left : rect.width / 2;
+  const y = typeof e.clientY === "number" && e.clientY > 0 ? e.clientY - rect.top : rect.height / 2;
+  wave.style.width = size + "px";
+  wave.style.height = size + "px";
+  wave.style.left = x + "px";
+  wave.style.top = y + "px";
+  btn.appendChild(wave);
+  const cleanup = () => wave.remove();
+  wave.addEventListener("animationend", cleanup, { once: true });
+  setTimeout(cleanup, 480);
+}
+
+let _spSupportsDispTrans;
+function supportsTopLayerExit() {
+  if (!window.CSS || !window.CSS.supports || !window.CSS.supports("overlay", "auto")) return false;
+  if (_spSupportsDispTrans !== undefined) return _spSupportsDispTrans;
+  if (!window.CSS.supports("transition-behavior", "allow-discrete") || !document.body) return false;
+  const probe = document.createElement("div");
+  probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = "none";
+  _spSupportsDispTrans = getComputedStyle(probe).display === "block";
+  probe.remove();
+  return _spSupportsDispTrans;
+}
+
+async function closeTopLayer(dlg) {
+  if (!dlg || !dlg.open || dlg.hasAttribute("data-closing")) return;
+  if (!supportsTopLayerExit()) {
+    dlg.setAttribute("data-closing", "");
+    const anims = dlg.getAnimations ? dlg.getAnimations({ subtree: true }) : [];
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 280))
+      ]);
+    }
+    if (!dlg.hasAttribute("data-closing")) return;
+    dlg.removeAttribute("data-closing");
+  }
+  if (dlg.open) dlg.close();
+}
+
+
 window.soundpipeApp = function soundpipeApp() {
   return {
     theme: "dark",
@@ -55,6 +116,22 @@ window.soundpipeApp = function soundpipeApp() {
     undoTimer: null,
 
     init() {
+      if (!window.__spMobileMotionWired) {
+        window.__spMobileMotionWired = true;
+        document.addEventListener("pointerdown", spawnTouchWave, { passive: true });
+        document.querySelectorAll("dialog").forEach((dlg) => {
+          dlg.addEventListener("cancel", (ev) => {
+            ev.preventDefault();
+            closeTopLayer(dlg);
+          });
+          dlg.addEventListener("click", (ev) => {
+            if (ev.target === dlg) {
+              fireHaptic("tap");
+              closeTopLayer(dlg);
+            }
+          });
+        });
+      }
       window.__soundpipeOnState = (raw) => {
         try {
           const data = typeof raw === "string" ? JSON.parse(raw) : raw;
@@ -102,7 +179,7 @@ window.soundpipeApp = function soundpipeApp() {
       window.__soundpipeHandleBack = () => {
         const openDlg = document.querySelector("dialog[open]");
         if (openDlg) {
-          openDlg.close();
+          closeTopLayer(openDlg);
           return "closed";
         }
         return "none";
@@ -203,6 +280,7 @@ window.soundpipeApp = function soundpipeApp() {
     },
 
     togglePower() {
+      fireHaptic("heavy");
       const b = bridge();
       if (this.streaming) {
         if (b && b.stopStreaming) b.stopStreaming();
@@ -220,6 +298,7 @@ window.soundpipeApp = function soundpipeApp() {
 
     setSourceMode(mode) {
       if (this.sourceMode === mode) return;
+      fireHaptic("tap");
       this.sourceMode = mode;
       const b = bridge();
       if (b && b.setSourceMode) b.setSourceMode(mode);
@@ -227,6 +306,9 @@ window.soundpipeApp = function soundpipeApp() {
 
     setVolume(pct) {
       const clamped = Math.max(0, Math.min(100, Number(pct)));
+      if (Math.floor(clamped / 5) !== Math.floor(this.volumePct / 5)) {
+        fireHaptic("tick");
+      }
       this.lastVolTouchMs = Date.now();
       this.volumePct = clamped;
       const b = bridge();
@@ -234,6 +316,7 @@ window.soundpipeApp = function soundpipeApp() {
     },
 
     toggleAutoMutePhone() {
+      fireHaptic("tap");
       this.autoMutePhone = !this.autoMutePhone;
       const b = bridge();
       if (b && b.setAutoMutePhone) b.setAutoMutePhone(this.autoMutePhone);
@@ -241,12 +324,14 @@ window.soundpipeApp = function soundpipeApp() {
 
     setTransportMode(mode) {
       if (this.transportMode === mode) return;
+      fireHaptic("tap");
       this.transportMode = mode;
       const b = bridge();
       if (b && b.setTransportMode) b.setTransportMode(mode);
     },
 
     selectPeer(peerId) {
+      fireHaptic("tap");
       this.selectedPeerId = peerId;
       const b = bridge();
       if (b && b.selectPeer) b.selectPeer(peerId);
@@ -254,12 +339,14 @@ window.soundpipeApp = function soundpipeApp() {
     },
 
     toggleLang() {
+      fireHaptic("tap");
       this.lang = this.lang === "en" ? "id" : "en";
       this.applyTheme();
       this.syncPrefs();
     },
 
     toggleTheme() {
+      fireHaptic("tap");
       this.theme = this.theme === "dark" ? "light" : "dark";
       this.applyTheme();
       this.syncPrefs();
@@ -280,6 +367,7 @@ window.soundpipeApp = function soundpipeApp() {
 
     runTestSound() {
       if (this.testing) return;
+      fireHaptic("heavy");
       const peer = this.selectedPeer();
       if (!peer) {
         this.showToast("bad", this.t("err_no_receiver"));
@@ -362,7 +450,7 @@ window.soundpipeApp = function soundpipeApp() {
 
     closeDialog(id) {
       const el = document.getElementById(id);
-      if (el && el.open) el.close();
+      if (el && el.open) closeTopLayer(el);
     },
 
     showToast(kind, msg) {

@@ -150,27 +150,31 @@
           </div>
         </button>
 
-        <div class="grid grid-cols-2 gap-2">
+        <div class="relative grid grid-cols-2 p-1 rounded-[14px] bg-elevate">
+          <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[10px] bg-ctaBg"
+               :style="transportMode === 'wan_opus' ? 'transform: translateX(100%)' : 'transform: translateX(0)'"></div>
           <button type="button" @click="setTransportMode('lan_pcm')"
-                  class="sp-btn min-h-11 px-3 rounded-[12px] text-xs font-semibold truncate"
-                  :class="transportMode === 'lan_pcm' ? 'bg-ctaBg text-ctaInk' : 'bg-elevate text-fg2'"
+                  class="relative z-10 min-h-11 px-3 rounded-[10px] text-xs font-semibold truncate transition-colors"
+                  :class="transportMode === 'lan_pcm' ? 'text-ctaInk' : 'text-fg2'"
                   x-text="t('mode_lan')"></button>
           <button type="button" @click="setTransportMode('wan_opus')"
-                  class="sp-btn min-h-11 px-3 rounded-[12px] text-xs font-semibold truncate"
-                  :class="transportMode === 'wan_opus' ? 'bg-ctaBg text-ctaInk' : 'bg-elevate text-fg2'"
+                  class="relative z-10 min-h-11 px-3 rounded-[10px] text-xs font-semibold truncate transition-colors"
+                  :class="transportMode === 'wan_opus' ? 'text-ctaInk' : 'text-fg2'"
                   x-text="t('mode_wan')"></button>
         </div>
 
         <div class="px-3.5 py-2 rounded-[12px] bg-elevate flex items-center gap-3 min-h-11">
           <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('volume_label')"></span>
           <input type="range" min="0" max="100" step="1" class="sp-slider flex-1"
+                 :style="`--pct:${volumePct}%`"
                  :value="volumePct" @input="setVolume($event.target.value)">
           <span class="text-xs font-mono tabular-nums text-fg w-9 text-right" x-text="volumePct + '%'"></span>
         </div>
 
         <button type="button" @click="runTestSound()" :disabled="testing"
-                class="sp-btn w-full min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[13px] font-semibold flex items-center justify-center gap-2">
-          <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
+                class="sp-btn w-full min-h-11 px-4 rounded-[12px] text-[13px] font-semibold flex items-center justify-center gap-2"
+                :class="testing ? 'bg-goodBg text-goodInk' : 'bg-elevate text-fg'">
+          <svg class="w-4 h-4 fill-current shrink-0" :class="testing ? 'sp-playing-icon' : ''" viewBox="0 0 20 20" aria-hidden="true">
             <path d="M10.5 3.75a.75.75 0 0 0-1.264-.546L5.203 7H2.667a.75.75 0 0 0-.7.48A6.985 6.985 0 0 0 1.5 10c0 .887.165 1.737.468 2.52.111.29.39.48.7.48h2.535l4.033 3.796a.75.75 0 0 0 1.264-.546V3.75ZM16.45 5.05a.75.75 0 0 0-1.06 1.061 5.5 5.5 0 0 1 0 7.778.75.75 0 0 0 1.06 1.06 7 7 0 0 0 0-9.899Z"/>
           </svg>
           <span x-text="testing ? t('test_playing') : t('test_sound')"></span>
@@ -181,6 +185,12 @@
 
   <!-- Floating Status Toast -->
   <div x-show="toastText" x-cloak
+       x-transition:enter="transition-[opacity,transform] duration-200 ease-out"
+       x-transition:enter-start="opacity-0 -translate-y-2 scale-[0.97]"
+       x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+       x-transition:leave="transition-[opacity,transform] duration-150 ease-in"
+       x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+       x-transition:leave-end="opacity-0 -translate-y-2 scale-[0.97]"
        class="fixed left-5 right-5 max-w-md mx-auto z-50 px-4 py-2.5 rounded-[12px] text-xs font-semibold text-center pointer-events-none"
        style="top: calc(64px + env(safe-area-inset-top));"
        :class="toastKind === 'bad' ? 'bg-badBg text-badInk' : 'bg-goodBg text-goodInk'"
@@ -337,15 +347,15 @@
         </button>
         <div>
           <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('lan_buffer')"></span><span class="font-mono text-fg" x-text="lanBufferMs + ' ms'"></span></div>
-          <input type="range" min="20" max="60" step="5" class="sp-slider" x-model.number="lanBufferMs" @change="syncPrefs()">
+          <input type="range" min="20" max="60" step="5" class="sp-slider" :style="`--pct:${((lanBufferMs - 20) / 40) * 100}%`" x-model.number="lanBufferMs" @change="syncPrefs()">
         </div>
         <div>
           <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('wan_buffer')"></span><span class="font-mono text-fg" x-text="wanBufferMs + ' ms'"></span></div>
-          <input type="range" min="20" max="80" step="5" class="sp-slider" x-model.number="wanBufferMs" @change="syncPrefs()">
+          <input type="range" min="20" max="80" step="5" class="sp-slider" :style="`--pct:${((wanBufferMs - 20) / 60) * 100}%`" x-model.number="wanBufferMs" @change="syncPrefs()">
         </div>
         <div>
           <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('opus_bitrate')"></span><span class="font-mono text-fg" x-text="wanBitrateKbps + ' kbps'"></span></div>
-          <input type="range" min="96" max="256" step="32" class="sp-slider" x-model.number="wanBitrateKbps" @change="syncPrefs()">
+          <input type="range" min="96" max="256" step="32" class="sp-slider" :style="`--pct:${((wanBitrateKbps - 96) / 160) * 100}%`" x-model.number="wanBitrateKbps" @change="syncPrefs()">
         </div>
       </div>
 

@@ -1,3 +1,56 @@
+function spawnTouchWave(e) {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const btn = e.target && e.target.closest ? e.target.closest(".sp-btn, .sp-power-btn, .sp-menu-item") : null;
+  if (!btn || btn.disabled) return;
+  const rect = btn.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const wave = document.createElement("span");
+  wave.className = "sp-ink";
+  const size = Math.max(rect.width, rect.height);
+  const x = typeof e.clientX === "number" && e.clientX > 0 ? e.clientX - rect.left : rect.width / 2;
+  const y = typeof e.clientY === "number" && e.clientY > 0 ? e.clientY - rect.top : rect.height / 2;
+  wave.style.width = size + "px";
+  wave.style.height = size + "px";
+  wave.style.left = x + "px";
+  wave.style.top = y + "px";
+  btn.appendChild(wave);
+  const cleanup = () => wave.remove();
+  wave.addEventListener("animationend", cleanup, { once: true });
+  setTimeout(cleanup, 480);
+}
+
+let _spSupportsDispTrans;
+function supportsTopLayerExit() {
+  if (!window.CSS || !window.CSS.supports || !window.CSS.supports("overlay", "auto")) return false;
+  if (_spSupportsDispTrans !== undefined) return _spSupportsDispTrans;
+  if (!window.CSS.supports("transition-behavior", "allow-discrete") || !document.body) return false;
+  const probe = document.createElement("div");
+  probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = "none";
+  _spSupportsDispTrans = getComputedStyle(probe).display === "block";
+  probe.remove();
+  return _spSupportsDispTrans;
+}
+
+async function closeTopLayer(dlg) {
+  if (!dlg || !dlg.open || dlg.hasAttribute("data-closing")) return;
+  if (!supportsTopLayerExit()) {
+    dlg.setAttribute("data-closing", "");
+    const anims = dlg.getAnimations ? dlg.getAnimations({ subtree: true }) : [];
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 260))
+      ]);
+    }
+    if (!dlg.hasAttribute("data-closing")) return;
+    dlg.removeAttribute("data-closing");
+  }
+  if (dlg.open) dlg.close();
+}
+
 function soundpipeApp() {
   const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core);
 
@@ -265,7 +318,7 @@ function soundpipeApp() {
     closeSettingsDialog() {
       this.closeDropdowns();
       const dlg = document.getElementById("settings-dialog");
-      if (dlg && dlg.open) dlg.close();
+      if (dlg && dlg.open) closeTopLayer(dlg);
     },
 
     openAboutDialog() {
@@ -276,7 +329,7 @@ function soundpipeApp() {
 
     closeAboutDialog() {
       const dlg = document.getElementById("about-dialog");
-      if (dlg && dlg.open) dlg.close();
+      if (dlg && dlg.open) closeTopLayer(dlg);
     },
 
     async openDeveloperPage() {
@@ -292,6 +345,19 @@ function soundpipeApp() {
 
     async init() {
       this.applyTheme();
+      if (!window.__spUiMotionWired) {
+        window.__spUiMotionWired = true;
+        document.addEventListener("pointerdown", spawnTouchWave, { passive: true });
+        document.querySelectorAll("dialog").forEach((dlg) => {
+          dlg.addEventListener("cancel", (ev) => {
+            ev.preventDefault();
+            closeTopLayer(dlg);
+          });
+          dlg.addEventListener("click", (ev) => {
+            if (ev.target === dlg) closeTopLayer(dlg);
+          });
+        });
+      }
       if (hasTauri) {
         await window.__TAURI__.event.listen("telemetry-tick", (ev) => {
           if (ev && ev.payload) {
@@ -550,7 +616,7 @@ function soundpipeApp() {
 
     closePairDialog() {
       const dlg = document.getElementById("pair-dialog");
-      if (dlg && dlg.open) dlg.close();
+      if (dlg && dlg.open) closeTopLayer(dlg);
     },
 
     async submitPair() {
@@ -619,7 +685,7 @@ function soundpipeApp() {
       await this.invokeIpc({ cmd: "stop_pairing" });
       this.pairing = { active: false, pin: null, expires_in_secs: 0 };
       const dlg = document.getElementById("pin-dialog");
-      if (dlg && dlg.open) dlg.close();
+      if (dlg && dlg.open) closeTopLayer(dlg);
       await this.refreshState();
     },
 
