@@ -2,6 +2,8 @@ pub mod ipc_client;
 pub mod tray;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use soundpipe_proto::config::default_socket_path;
@@ -10,7 +12,8 @@ use soundpipe_proto::ipc_transport::{
     cleanup_stale_endpoint, derived_gui_wakeup_path, probe_local_ipc_sync, send_one_way_sync,
     LocalIpcListener,
 };
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 use tokio::sync::watch;
 
@@ -21,6 +24,14 @@ use crate::ipc_client::{
 pub struct DesktopState {
     pub ipc: IpcClient,
     pub telemetry_active_tx: watch::Sender<bool>,
+    pub panic_mute_hotkey_enabled: Arc<AtomicBool>,
+}
+
+pub async fn dispatch_panic_mute_hotkey(ipc: &IpcClient, enabled: &AtomicBool) -> bool {
+    if !enabled.load(Ordering::Relaxed) {
+        return false;
+    }
+    ipc.call(&IpcRequest::ToggleOutputMute).await.is_ok()
 }
 
 #[tauri::command]
@@ -28,7 +39,7 @@ async fn ipc_call(
     state: tauri::State<'_, DesktopState>,
     req: IpcRequest,
 ) -> Result<IpcResponse, String> {
-    match state.ipc.call(&req).await {
+    let res = match state.ipc.call(&req).await {
         Ok(resp) => Ok(resp),
         Err(first_err) => {
             let daemon_bin = resolve_daemon_binary();
@@ -41,7 +52,13 @@ async fn ipc_call(
                 Err(first_err)
             }
         }
+    };
+    if let Ok(IpcResponse::State(ref st)) = res {
+        state
+            .panic_mute_hotkey_enabled
+            .store(st.config.panic_mute_hotkey_enabled, Ordering::Relaxed);
     }
+    res
 }
 
 pub const DEVELOPER_URL: &str = "https://megapass.web.id/teknisi/";
@@ -99,12 +116,32 @@ pub fn run() {
 
     let ipc = IpcClient::new(socket_path.clone());
     let (telemetry_active_tx, telemetry_active_rx) = watch::channel(!start_minimized);
+    let panic_mute_hotkey_enabled = Arc::new(AtomicBool::new(true));
 
     let cleanup_sock = gui_sock.clone();
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let st = app.state::<DesktopState>();
+                    let ipc_bg = st.ipc.clone();
+                    let enabled_bg = st.panic_mute_hotkey_enabled.clone();
+                    let app_bg = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if dispatch_panic_mute_hotkey(&ipc_bg, &enabled_bg).await {
+                            let _ = app_bg.emit("output-mute-toggled", true);
+                        }
+                    });
+                })
+                .build(),
+        )
         .manage(DesktopState {
             ipc,
             telemetry_active_tx: telemetry_active_tx.clone(),
+            panic_mute_hotkey_enabled: panic_mute_hotkey_enabled.clone(),
         })
         .invoke_handler(tauri::generate_handler![
             ipc_call,
@@ -116,11 +153,22 @@ pub fn run() {
             let sock = socket_path.clone();
             let rx = telemetry_active_rx.clone();
 
+            let hotkey_flag = panic_mute_hotkey_enabled.clone();
             tauri::async_runtime::spawn(async move {
                 let daemon_bin = resolve_daemon_binary();
                 let _ = ensure_daemon_running(&sock, &daemon_bin, Duration::from_secs(3)).await;
+                let init_ipc = IpcClient::new(sock.clone());
+                if let Ok(IpcResponse::State(st)) = init_ipc.call(&IpcRequest::GetState).await {
+                    hotkey_flag.store(st.config.panic_mute_hotkey_enabled, Ordering::Relaxed);
+                }
                 spawn_telemetry_bridge(sock, handle, rx);
             });
+
+            // Register global Ctrl+Alt+M panic mute shortcut with graceful fallback on Wayland/headless
+            let panic_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
+            if let Err(err) = app.global_shortcut().register(panic_shortcut) {
+                eprintln!("soundpipe: global hotkey Ctrl+Alt+M unavailable ({err}); tray and UI mute remain active");
+            }
 
             // Single-instance wake-up listener: clicking app icon again restores tray window
             let wake_handle = app.handle().clone();

@@ -8,10 +8,11 @@ use crate::DesktopState;
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open SoundPipe", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", "Toggle Active", true, None::<&str>)?;
+    let mute = MenuItem::with_id(app, "mute", "Panic Mute (Ctrl+Alt+M)", true, None::<&str>)?;
     let quit_ui = MenuItem::with_id(app, "quit_ui", "Quit UI (Keep Audio)", true, None::<&str>)?;
     let stop_all = MenuItem::with_id(app, "stop_all", "Stop Daemon & Quit", true, None::<&str>)?;
 
-    let menu = Menu::with_items(app, &[&open, &toggle, &quit_ui, &stop_all])?;
+    let menu = Menu::with_items(app, &[&open, &toggle, &mute, &quit_ui, &stop_all])?;
 
     let mut builder = TrayIconBuilder::with_id("soundpipe-tray")
         .menu(&menu)
@@ -19,6 +20,12 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
             "toggle" => toggle_active_session(app),
+            "mute" => {
+                let ipc = app.state::<DesktopState>().ipc.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = ipc.call(&IpcRequest::ToggleOutputMute).await;
+                });
+            }
             "quit_ui" => app.exit(0),
             "stop_all" => {
                 let ipc = app.state::<DesktopState>().ipc.clone();

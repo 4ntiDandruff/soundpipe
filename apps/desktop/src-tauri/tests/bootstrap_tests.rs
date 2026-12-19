@@ -120,3 +120,40 @@ fn test_developer_url_is_allowlisted() {
         "https://megapass.web.id/teknisi/"
     );
 }
+
+
+#[tokio::test]
+async fn test_panic_mute_hotkey_dispatch_sends_toggle_and_respects_enabled_flag() {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let dir = tempdir().unwrap();
+    let sock_path = dir.path().join("hotkey-mute.sock");
+    let enabled = Arc::new(AtomicBool::new(false));
+    let client = IpcClient::new(sock_path.clone());
+
+    // Disabled -> must not send any IPC request
+    assert!(!soundpipe_desktop::dispatch_panic_mute_hotkey(&client, &enabled).await);
+
+    // Enabled -> sends ToggleOutputMute over IPC
+    enabled.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut listener = LocalIpcListener::bind(&sock_path).unwrap();
+    let srv = tokio::spawn(async move {
+        let stream = listener.accept().await.unwrap();
+        let (rd, mut wr) = tokio::io::split(stream);
+        let mut reader = BufReader::new(rd);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        let req: IpcRequest = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(req, IpcRequest::ToggleOutputMute);
+        let resp = IpcResponse::Ok {
+            message: "output muted".into(),
+        };
+        let payload = format!("{}\n", serde_json::to_string(&resp).unwrap());
+        wr.write_all(payload.as_bytes()).await.unwrap();
+        wr.flush().await.unwrap();
+    });
+
+    assert!(soundpipe_desktop::dispatch_panic_mute_hotkey(&client, &enabled).await);
+    srv.await.unwrap();
+}

@@ -73,7 +73,9 @@ function soundpipeApp() {
     testPlaying: false,
     testTimer: null,
     outputVolumePct: 100,
+    outputMuted: false,
     lastVolTouchMs: 0,
+    lastMuteTouchMs: 0,
     volSendTimer: null,
     lanBufferOptions: [15, 20, 25, 35],
     wanBufferOptions: [20, 30, 40, 60],
@@ -92,14 +94,16 @@ function soundpipeApp() {
       wan_buffer_ms: 40,
       wan_bitrate_kbps: 160,
       ui_theme: "dark",
-      ui_lang: "en"
+      ui_lang: "en",
+      auto_ducking_enabled: true,
+      panic_mute_hotkey_enabled: true
     },
     peers: [],
     discovered: [],
     sinks: [],
     connectedPeerId: null,
     receiverRunning: false,
-    pairing: { active: false, pin: null, expires_in_secs: 0 },
+    pairing: { active: false, pin: null, expires_in_secs: 0, qr_svg: null, pair_uri: null },
     telemetry: {
       role: "sender",
       connected: false,
@@ -117,6 +121,7 @@ function soundpipeApp() {
       packet_loss_pct: 0,
       active_bt_codec: null,
       output_volume_pct: 100,
+      output_muted: false,
       senders: [],
       alerts: []
     },
@@ -320,6 +325,16 @@ function soundpipeApp() {
       await this.saveConfig();
     },
 
+    async toggleAutoDucking() {
+      this.config.auto_ducking_enabled = !this.config.auto_ducking_enabled;
+      await this.saveConfig();
+    },
+
+    async togglePanicMuteHotkey() {
+      this.config.panic_mute_hotkey_enabled = !this.config.panic_mute_hotkey_enabled;
+      await this.saveConfig();
+    },
+
     openSettingsDialog() {
       this.closeDropdowns();
       const dlg = document.getElementById("settings-dialog");
@@ -383,7 +398,16 @@ function soundpipeApp() {
                 Math.min(100, Math.round(ev.payload.output_volume_pct))
               );
             }
+            if (
+              typeof ev.payload.output_muted === "boolean" &&
+              Date.now() - this.lastMuteTouchMs > 350
+            ) {
+              this.outputMuted = ev.payload.output_muted;
+            }
           }
+        });
+        await window.__TAURI__.event.listen("output-mute-toggled", () => {
+          this.refreshState();
         });
         await window.__TAURI__.event.listen("daemon-status", (ev) => {
           this.daemonStatus = ev.payload || "reconnecting";
@@ -422,7 +446,7 @@ function soundpipeApp() {
       this.selectedMode = this.config.default_mode || "lan_pcm";
       this.peers = st.peers || [];
       this.discovered = st.discovered || [];
-      this.pairing = st.pairing || { active: false, pin: null, expires_in_secs: 0 };
+      this.pairing = st.pairing || { active: false, pin: null, expires_in_secs: 0, qr_svg: null, pair_uri: null };
       this.connectedPeerId = st.connected_peer_id || null;
       if (this.connectedPeerId) {
         this.selectedPeerId = this.connectedPeerId;
@@ -440,6 +464,12 @@ function soundpipeApp() {
             0,
             Math.min(100, Math.round(st.telemetry.output_volume_pct))
           );
+        }
+        if (
+          typeof st.telemetry.output_muted === "boolean" &&
+          Date.now() - this.lastMuteTouchMs > 350
+        ) {
+          this.outputMuted = st.telemetry.output_muted;
         }
       }
       this.applyTheme();
@@ -611,6 +641,11 @@ function soundpipeApp() {
       const pct = Math.max(0, Math.min(100, Math.round(Number(volumePct))));
       this.outputVolumePct = pct;
       this.telemetry.output_volume_pct = pct;
+      if (pct > 0 && this.outputMuted) {
+        this.outputMuted = false;
+        this.telemetry.output_muted = false;
+        this.lastMuteTouchMs = Date.now();
+      }
       this.lastVolTouchMs = Date.now();
       if (this.volSendTimer) clearTimeout(this.volSendTimer);
       this.volSendTimer = setTimeout(() => {
@@ -627,6 +662,11 @@ function soundpipeApp() {
       const pct = Math.max(0, Math.min(100, Math.round(current + Number(delta))));
       this.outputVolumePct = pct;
       this.telemetry.output_volume_pct = pct;
+      if (pct > 0 && this.outputMuted) {
+        this.outputMuted = false;
+        this.telemetry.output_muted = false;
+        this.lastMuteTouchMs = Date.now();
+      }
       this.lastVolTouchMs = Date.now();
       if (this.volSendTimer) {
         clearTimeout(this.volSendTimer);
@@ -636,6 +676,28 @@ function soundpipeApp() {
         cmd: "set_output_volume",
         volume_pct: pct
       }).catch(() => {});
+    },
+
+    async toggleOutputMute() {
+      const next = !this.outputMuted;
+      this.outputMuted = next;
+      this.telemetry.output_muted = next;
+      this.lastMuteTouchMs = Date.now();
+      try {
+        const resp = await this.invokeIpc({
+          cmd: "set_output_mute",
+          muted: next
+        });
+        if (resp && resp.type === "error") {
+          this.outputMuted = !next;
+          this.telemetry.output_muted = !next;
+          this.showNotice(resp.message);
+        }
+      } catch (err) {
+        this.outputMuted = !next;
+        this.telemetry.output_muted = !next;
+        this.showNotice(String(err));
+      }
     },
 
     async setSenderTrim(senderId, trimPct) {
@@ -704,7 +766,9 @@ function soundpipeApp() {
         this.pairing = {
           active: true,
           pin: resp.pin,
-          expires_in_secs: resp.expires_in_secs
+          expires_in_secs: resp.expires_in_secs,
+          qr_svg: resp.qr_svg || null,
+          pair_uri: resp.pair_uri || null
         };
         const dlg = document.getElementById("pin-dialog");
         if (dlg) dlg.showModal();
@@ -733,7 +797,7 @@ function soundpipeApp() {
         this.pinTimer = null;
       }
       await this.invokeIpc({ cmd: "stop_pairing" });
-      this.pairing = { active: false, pin: null, expires_in_secs: 0 };
+      this.pairing = { active: false, pin: null, expires_in_secs: 0, qr_svg: null, pair_uri: null };
       const dlg = document.getElementById("pin-dialog");
       if (dlg && dlg.open) closeTopLayer(dlg);
       await this.refreshState();

@@ -231,20 +231,34 @@
                   x-text="testPlaying ? t('test_playing') : t('test_sound')"></button>
         </div>
 
-        <!-- Dynamic 2-Way Server Speaker Output Volume -->
+        <!-- Dynamic 2-Way Server Speaker Output Volume & Panic Mute -->
         <div x-show="activeOrSelectedPeer()" x-cloak
              class="px-2.5 py-1.5 rounded-[16px] bg-tile flex items-center gap-2">
+          <button type="button" @click="toggleOutputMute()" :aria-pressed="outputMuted"
+                  :aria-label="outputMuted ? t('unmute_speaker') : t('mute_speaker')"
+                  class="sp-btn w-11 h-11 rounded-[10px] flex items-center justify-center shrink-0"
+                  :class="outputMuted ? 'bg-badBg text-badInk' : 'bg-elevate hover:bg-elevateHi text-fg'">
+            <svg x-show="!outputMuted" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+              <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+            </svg>
+            <svg x-show="outputMuted" x-cloak class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM17.78 9.22a.75.75 0 1 0-1.06 1.06L18.44 12l-1.72 1.72a.75.75 0 1 0 1.06 1.06l1.72-1.72 1.72 1.72a.75.75 0 1 0 1.06-1.06L20.56 12l1.72-1.72a.75.75 0 1 0-1.06-1.06l-1.72 1.72-1.72-1.72Z"/>
+            </svg>
+          </button>
           <button type="button" @click="stepOutputVolume(-5)" aria-label="Decrease speaker volume"
                   class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
               <path fill-rule="evenodd" clip-rule="evenodd" d="M4 10a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H4.75A.75.75 0 0 1 4 10Z"/>
             </svg>
           </button>
-          <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('speaker_volume')"></span>
           <input type="range" min="0" max="100" aria-label="Speaker volume" class="sp-slider flex-1"
+                 :class="outputMuted ? 'opacity-45' : ''"
                  :style="`--pct:${outputVolumePct}%`"
                  :value="outputVolumePct" @input="setOutputVolume($event.target.value)">
-          <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right shrink-0" x-text="outputVolumePct + '%'"></span>
+          <span class="text-xs font-mono tabular-nums w-10 text-right shrink-0"
+                :class="outputMuted ? 'text-badInk font-semibold' : 'text-fg2'"
+                x-text="outputMuted ? t('muted_label') : (outputVolumePct + '%')"></span>
           <button type="button" @click="stepOutputVolume(5)" aria-label="Increase speaker volume"
                   class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
@@ -312,19 +326,33 @@
                   x-text="testPlaying ? t('test_playing') : t('test_speaker')"></button>
         </div>
 
-        <!-- Dynamic Speaker Output Volume -->
+        <!-- Dynamic Speaker Output Volume & Panic Mute -->
         <div class="px-2.5 py-1.5 rounded-[16px] bg-tile flex items-center gap-2">
+          <button type="button" @click="toggleOutputMute()" :aria-pressed="outputMuted"
+                  :aria-label="outputMuted ? t('unmute_speaker') : t('mute_speaker')"
+                  class="sp-btn w-11 h-11 rounded-[10px] flex items-center justify-center shrink-0"
+                  :class="outputMuted ? 'bg-badBg text-badInk' : 'bg-elevate hover:bg-elevateHi text-fg'">
+            <svg x-show="!outputMuted" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+              <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+            </svg>
+            <svg x-show="outputMuted" x-cloak class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM17.78 9.22a.75.75 0 1 0-1.06 1.06L18.44 12l-1.72 1.72a.75.75 0 1 0 1.06 1.06l1.72-1.72 1.72 1.72a.75.75 0 1 0 1.06-1.06L20.56 12l1.72-1.72a.75.75 0 1 0-1.06-1.06l-1.72 1.72-1.72-1.72Z"/>
+            </svg>
+          </button>
           <button type="button" @click="stepOutputVolume(-5)" aria-label="Decrease speaker volume"
                   class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
               <path fill-rule="evenodd" clip-rule="evenodd" d="M4 10a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H4.75A.75.75 0 0 1 4 10Z"/>
             </svg>
           </button>
-          <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('speaker_volume')"></span>
           <input type="range" min="0" max="100" aria-label="Speaker volume" class="sp-slider flex-1"
+                 :class="outputMuted ? 'opacity-45' : ''"
                  :style="`--pct:${outputVolumePct}%`"
                  :value="outputVolumePct" @input="setOutputVolume($event.target.value)">
-          <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right shrink-0" x-text="outputVolumePct + '%'"></span>
+          <span class="text-xs font-mono tabular-nums w-10 text-right shrink-0"
+                :class="outputMuted ? 'text-badInk font-semibold' : 'text-fg2'"
+                x-text="outputMuted ? t('muted_label') : (outputVolumePct + '%')"></span>
           <button type="button" @click="stepOutputVolume(5)" aria-label="Increase speaker volume"
                   class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
@@ -434,27 +462,51 @@
       <div class="space-y-2">
         <p class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('preferences')"></p>
 
-        <button type="button" role="switch" :aria-checked="config.auto_set_default_sink"
-                @click="toggleAutoDefaultSink()"
-                class="sp-btn w-full min-h-11 px-3.5 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-3 text-left">
-          <span class="text-[13px] text-fg2" x-text="t('auto_default_sink')"></span>
-          <span class="relative inline-flex items-center w-11 h-6 rounded-full shrink-0 transition-colors"
-                :class="config.auto_set_default_sink ? 'bg-ctaBg' : 'bg-elevateHi'">
-            <span class="sp-switch-thumb w-4 h-4 rounded-full"
-                  :class="config.auto_set_default_sink ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
-          </span>
-        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" role="switch" :aria-checked="config.auto_set_default_sink"
+                  @click="toggleAutoDefaultSink()"
+                  class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
+            <span class="text-xs font-medium text-fg2 truncate" x-text="t('auto_default_sink')"></span>
+            <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
+                  :class="config.auto_set_default_sink ? 'bg-ctaBg' : 'bg-elevateHi'">
+              <span class="sp-switch-thumb w-4 h-4 rounded-full"
+                    :class="config.auto_set_default_sink ? 'bg-ctaInk translate-x-5' : 'bg-fg3 translate-x-1'"></span>
+            </span>
+          </button>
 
-        <button type="button" role="switch" :aria-checked="config.lock_output_unity"
-                @click="toggleLockUnity()"
-                class="sp-btn w-full min-h-11 px-3.5 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-3 text-left">
-          <span class="text-[13px] text-fg2" x-text="t('lock_unity')"></span>
-          <span class="relative inline-flex items-center w-11 h-6 rounded-full shrink-0 transition-colors"
-                :class="config.lock_output_unity ? 'bg-ctaBg' : 'bg-elevateHi'">
-            <span class="sp-switch-thumb w-4 h-4 rounded-full"
-                  :class="config.lock_output_unity ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
-          </span>
-        </button>
+          <button type="button" role="switch" :aria-checked="config.lock_output_unity"
+                  @click="toggleLockUnity()"
+                  class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
+            <span class="text-xs font-medium text-fg2 truncate" x-text="t('lock_unity')"></span>
+            <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
+                  :class="config.lock_output_unity ? 'bg-ctaBg' : 'bg-elevateHi'">
+              <span class="sp-switch-thumb w-4 h-4 rounded-full"
+                    :class="config.lock_output_unity ? 'bg-ctaInk translate-x-5' : 'bg-fg3 translate-x-1'"></span>
+            </span>
+          </button>
+
+          <button type="button" role="switch" :aria-checked="config.auto_ducking_enabled"
+                  @click="toggleAutoDucking()"
+                  class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
+            <span class="text-xs font-medium text-fg2 truncate" x-text="t('auto_ducking_mic')"></span>
+            <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
+                  :class="config.auto_ducking_enabled ? 'bg-ctaBg' : 'bg-elevateHi'">
+              <span class="sp-switch-thumb w-4 h-4 rounded-full"
+                    :class="config.auto_ducking_enabled ? 'bg-ctaInk translate-x-5' : 'bg-fg3 translate-x-1'"></span>
+            </span>
+          </button>
+
+          <button type="button" role="switch" :aria-checked="config.panic_mute_hotkey_enabled"
+                  @click="togglePanicMuteHotkey()"
+                  class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
+            <span class="text-xs font-medium text-fg2 truncate" x-text="t('panic_mute_hotkey')"></span>
+            <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
+                  :class="config.panic_mute_hotkey_enabled ? 'bg-ctaBg' : 'bg-elevateHi'">
+              <span class="sp-switch-thumb w-4 h-4 rounded-full"
+                    :class="config.panic_mute_hotkey_enabled ? 'bg-ctaInk translate-x-5' : 'bg-fg3 translate-x-1'"></span>
+            </span>
+          </button>
+        </div>
 
         <div class="grid grid-cols-3 gap-2 pt-1">
           <div class="relative space-y-1" @click.outside="if (openDropdown === 'lan') openDropdown = null">
@@ -612,15 +664,24 @@
     </form>
   </dialog>
 
-  <!-- Receiver PIN Dialog -->
-  <dialog id="pin-dialog" class="rounded-[24px] w-[min(360px,92vw)]">
-    <div class="p-6 space-y-4 text-center">
-      <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pin_title')"></h2>
-      <p class="text-[13px] text-fg2 text-pretty" x-text="t('dialog_pin_hint')"></p>
-      <div class="py-5 px-4 rounded-[14px] bg-elevate font-mono text-[36px] font-bold tracking-[0.25em] text-fg tabular-nums"
-           x-text="pairing.pin || '------'"></div>
-      <p class="text-xs font-mono tabular-nums text-fg3"
-         x-text="t('pin_expires') + ' ' + pairing.expires_in_secs + 's'"></p>
+  <!-- Receiver PIN + Offline QR Dialog -->
+  <dialog id="pin-dialog" class="rounded-[24px] w-[min(440px,92vw)]">
+    <div class="p-5 space-y-4 text-center">
+      <div class="space-y-1">
+        <h2 class="text-[18px] font-semibold text-fg" x-text="t('dialog_pin_title')"></h2>
+        <p class="text-[13px] text-fg2 text-pretty" x-text="t('dialog_pin_hint')"></p>
+      </div>
+      <div class="flex items-center justify-center gap-4">
+        <div x-show="pairing.qr_svg" x-cloak
+             class="w-40 h-40 rounded-[14px] overflow-hidden bg-white p-1.5 shrink-0 [&_svg]:w-full [&_svg]:h-full [&_svg]:block"
+             x-html="pairing.qr_svg || ''"></div>
+        <div class="flex-1 min-w-0 space-y-2.5">
+          <div class="py-4 px-3 rounded-[14px] bg-elevate font-mono text-[30px] font-bold tracking-[0.2em] text-fg tabular-nums"
+               x-text="pairing.pin || '------'"></div>
+          <p class="text-xs font-mono tabular-nums text-fg3"
+             x-text="t('pin_expires') + ' ' + pairing.expires_in_secs + 's'"></p>
+        </div>
+      </div>
       <button type="button" @click="stopPinModal()"
               class="sp-btn w-full min-h-11 px-5 rounded-[12px] bg-elevate text-fg text-[14px] font-semibold hover:bg-elevateHi"
               x-text="t('stop_pairing')"></button>
