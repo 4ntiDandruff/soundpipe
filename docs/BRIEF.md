@@ -13,7 +13,7 @@ Dokumen kerja ringkas berbasis kode aktual, riwayat git, dan runtime mesin nyata
 - **Linux CLI (`soundpipe-ctl`)**: Kendali penuh via Unix socket `$XDG_RUNTIME_DIR/soundpipe.sock` (status, pairing, connect/disconnect, trim/mute, Gain-Guard, test-tone).
 - **Linux Desktop GUI (`soundpipe`)**: Shell Tauri v2 tipis + Tailwind v4 Standalone + Alpine.js vendor lokal (Hero-First, Dark OLED & Light, EN/ID, system tray, autostart `--minimized`, tab non-destruktif).
 - **Android Sender (`id.web.megapass.soundpipe`)**: APK Zero-Gradle (`arm64-v8a`), WebView UI lokal selaras desktop, Foreground Service Java (`Media` via `AudioPlaybackCapture` & `Mic` via `AudioRecord`), dan core Rust JNI + static `libopus.a`.
-- **Keamanan & DSP**: Pairing PIN 6 digit sekali pakai (SPAKE2 Ed25519), PSK 256-bit (`peers.json` izin `0600`), enkripsi UDP ChaCha20-Poly1305 AEAD, profil `LAN PCM` (5 ms) & `Tailscale Opus` (10 ms, In-Band FEC + PLC), mixer multi-sender dengan slew de-click 5 ms dan brickwall limiter `-0.5 dBFS`, serta Gain-Guard otomatis + WirePlumber anti-suspend.
+- **Keamanan, Ketahanan & DSP**: Pairing PIN 6 digit sekali pakai (SPAKE2 Ed25519), PSK 256-bit (`peers.json` & cadangan otomatis `peers.json.bak` izin `0600`), enkripsi UDP ChaCha20-Poly1305 AEAD, profil `LAN PCM` (5 ms) & `Tailscale Opus` (10 ms, In-Band FEC + PLC), auto-reconnect event-driven saat idle, mixer multi-sender dengan slew de-click 5 ms dan brickwall limiter `-0.5 dBFS`, serta Gain-Guard otomatis + WirePlumber anti-suspend.
 
 ## Bukan Lingkup (Out of Scope)
 
@@ -27,14 +27,9 @@ Dokumen kerja ringkas berbasis kode aktual, riwayat git, dan runtime mesin nyata
 - Jejak memori daemon terukur `~8.7-16.4 MB` RSS (`MemoryLow=32M`, `OOMScoreAdjust=100`, `OOMPolicy=continue`).
 - Seluruh UI 100% borderless solid matte, target sentuh `>= 44x44 px`, nol CDN eksternal, dan bebas kebocoran OPSEC.
 
-## Asumsi Belum Terverifikasi
-
-- Repositori lokal belum memiliki remote GitHub aktif (`git remote -v` kosong), sehingga alur publikasi rilis biner (`.deb`, tarball headless, APK) masih berstatus `Proposed` di ADR 0006.
-- Kebijakan retensi arsip `docs/superpowers/{specs,plans}/` belum diputuskan (dipertahankan sebagai arsip atau dihapus).
-
 ## Kriteria Hijau Manual Operator
 
 - Uji suara L -> R -> Stereo dari PC Linux dan ponsel Android terdengar keras, bersih, seimbang, dan tanpa "jeduk" pada speaker Bluetooth penerima.
 - Pengiriman audio bersamaan dari PC Linux dan ponsel Android terdengar mulus tanpa distorsi (`senders=2`, `clips=0`).
 - Streaming dari Android tetap berjalan mulus saat layar ponsel dimatikan (mode Media dan Mic).
-- Setelah reboot penuh node Pengirim dan Penerima, layanan `soundpiped.service` otomatis aktif dan tersambung ulang tanpa intervensi manual.
+- Setelah reboot penuh atau restart layanan di node Penerima (bahkan saat Pengirim hening), `soundpiped.service` otomatis aktif dan tersambung ulang tanpa intervensi manual.
