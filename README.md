@@ -1,6 +1,6 @@
 # SoundPipe
 
-Alat streaming audio lintas perangkat untuk menyalurkan suara desktop Linux dan ponsel Android ke speaker atau perangkat Bluetooth di PC Linux lain lewat LAN maupun Tailscale. Dibangun berbasis daemon Rust + PipeWire (`soundpiped`), CLI (`soundpipe-ctl`), GUI desktop Tauri v2 (`soundpipe`), dan APK Android Sender (`1.8 MB`) tanpa Node.js maupun Gradle.
+Alat streaming audio lintas perangkat untuk menyalurkan suara desktop Linux, Windows 10/11, dan ponsel Android ke speaker atau perangkat Bluetooth di PC lain lewat LAN maupun Tailscale. Dibangun berbasis daemon Rust (`soundpiped` - PipeWire di Linux, WASAPI di Windows), CLI (`soundpipe-ctl`), GUI desktop Tauri v2 (`soundpipe`), dan APK Android Sender (`1.8 MB`) tanpa Node.js maupun Gradle.
 
 ## Topologi
 
@@ -20,14 +20,14 @@ Alat streaming audio lintas perangkat untuk menyalurkan suara desktop Linux dan 
 - **Pairing PIN Sekali Pakai & Enkripsi Penuh**: Pairing 6 digit lewat SPAKE2 Ed25519 (TTL 120 detik, kunci IP setelah 5 kali salah/60 detik) untuk menukar PSK 256-bit (`peers.json` izin `0600`), dilanjutkan enkripsi paket UDP `ChaCha20-Poly1305` AEAD dengan replay window 64 paket.
 - **Mixer Multi-Sender Bebas Klip**: Menggabungkan aliran PC Linux dan ponsel Android bersamaan dengan trim kubik per pengirim, mute, ramp de-click 5 ms, meter dBFS langsung, serta lookahead brickwall limiter `-0.5 dBFS` (`0` clips pada skala penuh).
 - **Sinkronisasi Volume 2-Arah & Ketahanan 24/7**: Volume speaker Receiver tersinkronisasi real-time antar Receiver, Linux Sender (GUI slider/`[-]`/`[+]` & `soundpipe-ctl volume`), dan Android Sender (termasuk tombol volume fisik global saat layar terkunci atau di aplikasi lain). Gain-Guard mem-bypass pembajakan output EasyEffects, menjaga profil `SBC-XQ`, mematikan suspend idle WirePlumber (`51-soundpipe-no-suspend.conf`), melakukan auto-reconnect berbasis event, serta menjaga cadangan atomik `.bak`.
-- **Android Sender Ringkas**: APK `arm64-v8a` `1.8 MB` (minSdk 29 / targetSdk 34) memakai WebView UI lokal dengan haptics `VibratorManager`, Foreground Service `MediaStyle` anti-kill (`Media` auto-mute speaker HP via `AudioPlaybackCapture` + `Mic`), serta core Rust JNI + `libopus.a` statis.
+- **Android Sender Ringkas & Ramah M-Banking**: APK `arm64-v8a` `1.8 MB` (minSdk 29 / targetSdk 34) tanpa izin Accessibility, memakai WebView UI lokal dengan haptics `VibratorManager`, Foreground Service `MediaStyle` anti-kill (`Media` auto-mute speaker HP via `AudioPlaybackCapture` + `Mic`, kontrol `-5%`/`+5%` di notifikasi/lockscreen), serta core Rust JNI + `libopus.a` statis.
 
 ## Stack & Spesifikasi Terukur
 
-- **Daemon & CLI**: Rust (`tokio`, `pipewire`, `libopus` FFI, `spake2`, `chacha20poly1305`, `mdns-sd`, `zbus`) - konsumsi RAM daemon terukur `~8.2-16.4 MB` RSS saat aktif.
+- **Daemon & CLI**: Rust (`tokio`, `pipewire`/`zbus` di Linux, `windows` WASAPI + Named Pipe di Windows, `libopus` FFI statis, `spake2`, `chacha20poly1305`, `mdns-sd`) - konsumsi RAM daemon terukur `~8.2-16.4 MB` RSS saat aktif.
 - **GUI Desktop**: Tauri v2 + HTML statis + Tailwind v4 Standalone CLI (`--minify`) + Alpine.js v3 vendor lokal (tema gelap OLED & terang matte, bahasa ID/EN).
 - **Android Sender**: Java murni (`javac -source 8 -target 8`, `aapt2`, `d8`, `apksigner`) + WebView + `crates/soundpipe-android-jni`.
-- **Artefak Rilis `v0.2.0`**: `SoundPipe_0.2.0_amd64.deb` (`6.8 MB`), `soundpipe-headless-linux-x86_64.tar.gz` (`3.4 MB`), `soundpipe-sender-android-arm64.apk` (`1.8 MB`) tersedia di [GitHub Releases](https://github.com/4ntiDandruff/soundpipe/releases/tag/v0.2.0).
+- **Artefak Rilis `v0.3.0`**: `SoundPipe_0.3.0_amd64.deb` (`6.8 MB`), `soundpipe-headless-linux-x86_64.tar.gz` (`3.4 MB`), `SoundPipe_0.3.0_x64-setup.exe` (`3.1 MB`), `soundpipe-headless-windows-x86_64.zip` (`1.9 MB`), dan `soundpipe-sender-android-arm64.apk` (`1.8 MB`) tersedia di [GitHub Releases](https://github.com/4ntiDandruff/soundpipe/releases/tag/v0.3.0).
 
 ## Struktur Repositori
 

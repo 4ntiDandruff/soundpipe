@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SoundPipe</string>
-    <string name="volume_service_label">SoundPipe Volume Key Priority</string>
-    <string name="volume_service_desc">Routes hardware Volume Up and Down keys directly to the remote SoundPipe speaker while streaming, even when using other apps.</string>
 </resources>

@@ -101,7 +101,6 @@ window.soundpipeApp = function soundpipeApp() {
     streaming: false,
     connected: false,
     batteryUnrestricted: false,
-    volumeKeyPriority: false,
     peers: [],
     discovered: [],
     telemetry: {
@@ -447,11 +446,6 @@ window.soundpipeApp = function soundpipeApp() {
     requestBatteryExemption() {
       const b = bridge();
       if (b && b.openBatteryOptimization) b.openBatteryOptimization();
-    },
-
-    openAccessibilitySettings() {
-      const b = bridge();
-      if (b && b.openAccessibilitySettings) b.openAccessibilitySettings();
     },
 
     openDeveloperPage() {

@@ -3,6 +3,24 @@
 All notable changes to SoundPipe are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-19
+
+### Added
+- **Native Windows 10/11 (x64) Support (`crates/soundpipe-daemon/src/win_audio/`)**: Full Sender + Receiver parity on Windows using native WASAPI without third-party virtual audio drivers:
+  - **Windows Sender**: WASAPI Process Loopback (`EXCLUDE_TARGET_PROCESS_TREE`) with automatic local speaker mute guard (and restore on stop/exit) plus classic endpoint loopback fallback.
+  - **Windows Receiver**: Event-driven shared-mode WASAPI Render (`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`) with active endpoint listing (`IMMDeviceEnumerator`) and 2-way real-time speaker volume sync (`IAudioEndpointVolume` + background volume watcher).
+  - **Anti-Stutter & Power Guard**: MMCSS `Pro Audio` thread elevation (`AvSetMmThreadCharacteristicsW`) and `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` while streaming.
+- **Cross-Platform Local IPC (`crates/soundpipe-proto/src/ipc_transport.rs`)**: Unified Unix domain socket (Linux) and Windows Named Pipe (`\\.\pipe\soundpipe-<user>`) transport shared across `soundpiped`, `soundpipe-ctl`, and the Tauri v2 desktop app (zero Windows Firewall popups for local IPC).
+- **Windows WinSock2 QoS & Static Opus**: Native WinSock2 `SO_RCVBUF`/`SO_SNDBUF` (`512 KiB`) + `IP_TOS` DSCP EF (`0xB8`) socket tuning and static MSVC `opus.lib` linking via `SOUNDPIPE_OPUS_LIB_DIR`.
+- **Windows NSIS Installer & CI Pipeline**: Added `SoundPipe_0.3.0_x64-setup.exe` (NSIS `perMachine`, bundles `soundpipe.exe`, `soundpiped.exe`, `soundpipe-ctl.exe`, Windows Firewall rules for TCP `47100`/UDP `47101`/mDNS `5353`, and login tray autostart) plus `soundpipe-headless-windows-x86_64.zip`, built and verified automatically on GitHub Actions `windows-latest` (`41/41` Windows tests, `0` Clippy warnings).
+
+### Changed
+- Extracted `crates/soundpipe-daemon/src/audio_platform.rs` so Linux PipeWire/EasyEffects/BlueZ and Windows WASAPI share one runtime with `0` Linux regression (`54/54` Linux tests).
+- Updated `apps/desktop/ui/scripts/check_ui.py` to support precompiled CSS verification cleanly in CI environments without a global Tailwind binary.
+
+### Removed
+- Removed `VolumeKeyAccessibilityService` (`BIND_ACCESSIBILITY_SERVICE`) from the Android Sender APK (`versionCode=6`) so sideloaded installs stay 100% banking-app friendly (keeping Foreground Service anti-kill, native `MediaSession` remote volume routing, in-app hardware volume keys, and `-5%`/`+5%` `MediaStyle` notification/lockscreen controls).
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
