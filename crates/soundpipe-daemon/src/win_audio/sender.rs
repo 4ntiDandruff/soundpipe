@@ -18,11 +18,11 @@ use windows::Win32::Media::Audio::{
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
     PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
 };
-use windows::Win32::System::Com::{CoTaskMemAlloc, IAgileObject, BLOB, CLSCTX_ALL};
+use windows::Win32::System::Com::{IAgileObject, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentProcessId, SetEvent, WaitForSingleObject,
 };
-use windows::Win32::System::Variant::{PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, VT_BLOB};
+use windows::Win32::System::Variant::VT_BLOB;
 
 use super::{
     create_enumerator, target_stereo_f32_48k_format, ComGuard, MmcssProAudioGuard, PowerAwakeGuard,
@@ -141,34 +141,31 @@ fn activate_process_loopback_client() -> Result<IAudioClient, String> {
         },
     };
 
-    let size = std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>();
-    let blob_mem = unsafe { CoTaskMemAlloc(size) };
-    if blob_mem.is_null() {
-        return Err("CoTaskMemAlloc failed for process loopback params".into());
+    // Exact Win32 x64 PROPVARIANT layout for VT_BLOB (propidlbase.h).
+    // Stack-backed and never passed to PropVariantClear; kept alive until WaitForSingleObject completes.
+    #[repr(C)]
+    struct RawBlobPropVariant {
+        vt: u16,
+        reserved1: u16,
+        reserved2: u16,
+        reserved3: u16,
+        cb_size: u32,
+        #[cfg(target_pointer_width = "64")]
+        _pad: u32,
+        p_blob_data: *const u8,
     }
-    unsafe {
-        std::ptr::copy_nonoverlapping(
-            (&params as *const AUDIOCLIENT_ACTIVATION_PARAMS).cast::<u8>(),
-            blob_mem.cast::<u8>(),
-            size,
-        );
-    }
+    const _: () =
+        assert!(std::mem::size_of::<RawBlobPropVariant>() == std::mem::size_of::<PROPVARIANT>());
 
-    let prop = PROPVARIANT {
-        Anonymous: PROPVARIANT_0 {
-            Anonymous: std::mem::ManuallyDrop::new(PROPVARIANT_0_0 {
-                vt: VT_BLOB,
-                wReserved1: 0,
-                wReserved2: 0,
-                wReserved3: 0,
-                Anonymous: PROPVARIANT_0_0_0 {
-                    blob: BLOB {
-                        cbSize: size as u32,
-                        pBlobData: blob_mem.cast::<u8>(),
-                    },
-                },
-            }),
-        },
+    let raw_prop = RawBlobPropVariant {
+        vt: VT_BLOB.0,
+        reserved1: 0,
+        reserved2: 0,
+        reserved3: 0,
+        cb_size: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+        #[cfg(target_pointer_width = "64")]
+        _pad: 0,
+        p_blob_data: (&params as *const AUDIOCLIENT_ACTIVATION_PARAMS).cast::<u8>(),
     };
 
     let handler_obj = ProcessLoopbackHandler {
@@ -181,7 +178,7 @@ fn activate_process_loopback_client() -> Result<IAudioClient, String> {
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(&prop),
+            Some((&raw_prop as *const RawBlobPropVariant).cast::<PROPVARIANT>()),
             &handler,
         )
         .map_err(|e| format!("ActivateAudioInterfaceAsync failed: {e}"))?

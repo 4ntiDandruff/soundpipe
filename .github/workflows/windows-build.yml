@@ -72,7 +72,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           Push-Location apps/desktop/src-tauri
-          cargo tauri build --bundles nsis --config tauri.windows.conf.json
+          cargo tauri build --bundles nsis --config tauri.windows.bundle.json
           Pop-Location
 
       - name: Package headless Windows zip & SHA-256 checksums
