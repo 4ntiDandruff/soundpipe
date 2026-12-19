@@ -29,7 +29,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install prebuilt tauri-cli
-        uses: taiki-e/install-action@cargo-tauri
+        uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli
 
       - name: Build static libopus (v1.5.2, MSVC)
         shell: pwsh
