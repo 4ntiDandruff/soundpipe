@@ -2,6 +2,7 @@ mod accumulator;
 pub mod engine;
 mod pairing_client;
 mod session_client;
+mod standalone_ops;
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};

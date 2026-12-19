@@ -7,9 +7,7 @@ use soundpipe_dsp::mixer::MultiSenderMixer;
 use soundpipe_proto::crypto::{ReplayWindow, SessionCipher};
 use soundpipe_proto::ipc::TransportMode;
 use soundpipe_proto::net_opt::tune_media_udp_socket;
-use soundpipe_proto::packet::{
-    decode_header, MediaFlags, MediaHeader, LAN_PCM_FRAME_SAMPLES, PROTOCOL_VERSION,
-};
+use soundpipe_proto::packet::{decode_header, MediaFlags, MediaHeader, PROTOCOL_VERSION};
 use tokio::net::UdpSocket;
 use tokio::sync::{watch, RwLock};
 use tokio::task::JoinHandle;
@@ -260,40 +258,6 @@ impl UdpMediaSender {
             self.seq_exhausted = true;
         }
         self.timestamp_samples = self.timestamp_samples.wrapping_add(frames as u64);
-        Ok(())
-    }
-
-    pub async fn send_silence_keepalive(&mut self) -> Result<(), DaemonError> {
-        if self.seq_exhausted {
-            return Err(DaemonError::Auth(
-                "session sequence counter exhausted; rekey required".into(),
-            ));
-        }
-        let flags = match self.mode {
-            TransportMode::LanPcm => MediaFlags(MediaFlags::SILENCE_DTX),
-            TransportMode::WanOpus => MediaFlags(MediaFlags::CODEC_OPUS | MediaFlags::SILENCE_DTX),
-        };
-        let hdr = MediaHeader {
-            version: PROTOCOL_VERSION,
-            flags,
-            sender_id: self.session.sender_id,
-            session_epoch: self.session.session_epoch,
-            seq: self.seq,
-            timestamp_samples: self.timestamp_samples,
-        };
-        self.cipher.seal_media(&hdr, &[], &mut self.packet_buf)?;
-        self.socket
-            .send_to(&self.packet_buf, self.target_addr)
-            .await?;
-
-        if let Some(next_seq) = self.seq.checked_add(1) {
-            self.seq = next_seq;
-        } else {
-            self.seq_exhausted = true;
-        }
-        self.timestamp_samples = self
-            .timestamp_samples
-            .wrapping_add(LAN_PCM_FRAME_SAMPLES as u64);
         Ok(())
     }
 

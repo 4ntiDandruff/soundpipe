@@ -307,10 +307,6 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   transition: transform 280ms cubic-bezier(0.34, 1.24, 0.64, 1);
 }
 
-.sp-switch-thumb {
-  transition: transform 220ms cubic-bezier(0.34, 1.32, 0.64, 1), background-color 150ms ease;
-}
-
 .sp-meter-track {
   height: 6px;
   border-radius: 999px;
@@ -370,7 +366,6 @@ input[type="range"].sp-slider:active::-webkit-slider-thumb {
   .sp-btn,
   .sp-power-btn,
   .sp-seg-thumb,
-  .sp-switch-thumb,
   .sp-meter-fill,
   input[type="range"].sp-slider::-webkit-slider-thumb {
     transition-property: background-color, color, opacity !important;

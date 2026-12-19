@@ -5,39 +5,18 @@ use std::time::Duration;
 
 use soundpipe_dsp::mixer::MultiSenderMixer;
 use soundpipe_proto::packet::CHANNELS;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::{
     IAudioClient, IAudioRenderClient, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
 };
 use windows::Win32::System::Com::CLSCTX_ALL;
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Threading::WaitForSingleObject;
 
 use super::{
-    create_enumerator, resolve_render_device, target_stereo_f32_48k_format, ComGuard,
+    create_enumerator, resolve_render_device, target_stereo_f32_48k_format, ComGuard, EventHandle,
     MmcssProAudioGuard, PowerAwakeGuard,
 };
 use crate::AudioError;
-
-struct EventHandle(HANDLE);
-
-impl EventHandle {
-    fn new() -> Result<Self, String> {
-        let h = unsafe { CreateEventW(None, false, false, None) }
-            .map_err(|e| format!("CreateEventW failed: {e}"))?;
-        Ok(Self(h))
-    }
-}
-
-impl Drop for EventHandle {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() && !self.0 .0.is_null() {
-            unsafe {
-                let _ = CloseHandle(self.0);
-            }
-        }
-    }
-}
 
 pub struct WinReceiverHandle {
     stop_flag: Arc<AtomicBool>,
