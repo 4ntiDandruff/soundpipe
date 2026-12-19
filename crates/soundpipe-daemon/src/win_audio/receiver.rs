@@ -41,7 +41,7 @@ impl Drop for EventHandle {
 
 pub struct WinReceiverHandle {
     stop_flag: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl WinReceiverHandle {
@@ -166,7 +166,7 @@ impl WinReceiverHandle {
         match ready_rx.recv_timeout(Duration::from_secs(6)) {
             Ok(Ok(())) => Ok(Self {
                 stop_flag,
-                thread: Some(thread),
+                thread: Mutex::new(Some(thread)),
             }),
             Ok(Err(e)) => {
                 stop_flag.store(true, Ordering::Release);
@@ -183,10 +183,12 @@ impl WinReceiverHandle {
         }
     }
 
-    pub fn stop(&mut self) {
+    pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::Release);
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
+        if let Ok(mut slot) = self.thread.lock() {
+            if let Some(handle) = slot.take() {
+                let _ = handle.join();
+            }
         }
     }
 }

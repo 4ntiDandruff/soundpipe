@@ -18,7 +18,7 @@ use windows::Win32::Media::Audio::{
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
     PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
 };
-use windows::Win32::System::Com::{IAgileObject, CLSCTX_ALL};
+use windows::Win32::System::Com::{IAgileObject, IAgileObject_Impl, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentProcessId, SetEvent, WaitForSingleObject,
 };
@@ -100,6 +100,8 @@ struct ProcessLoopbackHandler {
     done_event: HANDLE,
     result: Mutex<Option<windows::core::Result<IAudioClient>>>,
 }
+
+impl IAgileObject_Impl for ProcessLoopbackHandler_Impl {}
 
 impl IActivateAudioInterfaceCompletionHandler_Impl for ProcessLoopbackHandler_Impl {
     fn ActivateCompleted(
@@ -212,7 +214,7 @@ fn activate_endpoint_loopback_client() -> Result<IAudioClient, String> {
 
 pub struct WinSenderHandle {
     stop_flag: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl WinSenderHandle {
@@ -369,7 +371,7 @@ impl WinSenderHandle {
         match ready_rx.recv_timeout(Duration::from_secs(6)) {
             Ok(Ok(())) => Ok(Self {
                 stop_flag,
-                thread: Some(thread),
+                thread: Mutex::new(Some(thread)),
             }),
             Ok(Err(e)) => {
                 stop_flag.store(true, Ordering::Release);
@@ -386,10 +388,12 @@ impl WinSenderHandle {
         }
     }
 
-    pub fn stop(&mut self) {
+    pub fn stop(&self) {
         self.stop_flag.store(true, Ordering::Release);
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
+        if let Ok(mut slot) = self.thread.lock() {
+            if let Some(handle) = slot.take() {
+                let _ = handle.join();
+            }
         }
     }
 }
