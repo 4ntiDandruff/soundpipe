@@ -74,10 +74,10 @@
   </div>
 
   <!-- Centered Hero Stage -->
-  <main class="flex-1 w-full max-w-xl mx-auto px-6 pb-5 pt-1 flex flex-col items-center justify-between gap-3">
+  <main class="flex-1 w-full max-w-xl mx-auto px-6 pb-4 pt-1 flex flex-col items-center justify-between gap-2">
 
     <!-- Dominant Role Switcher + Giant Identity Headline -->
-    <section class="w-full flex flex-col items-center text-center space-y-3">
+    <section class="w-full flex flex-col items-center text-center space-y-2">
       <nav class="relative grid grid-cols-2 w-64 p-1 rounded-full bg-tile" aria-label="Role">
         <div class="sp-seg-thumb pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-ctaBg"
              :style="{ transform: role === 'receiver' ? 'translateX(100%)' : 'translateX(0%)' }"></div>
@@ -102,16 +102,16 @@
     </section>
 
     <!-- Central Circular Start / Stop Button with Translucent Breathing Green Halo -->
-    <section class="relative w-52 h-52 flex items-center justify-center shrink-0">
+    <section class="relative w-44 h-44 flex items-center justify-center shrink-0">
       <div x-show="isActive()" x-cloak
            class="sp-breathe-outer pointer-events-none absolute inset-0 rounded-full bg-powerActive"></div>
 
-      <div class="sp-audio-ring pointer-events-none absolute w-44 h-44 rounded-full"
+      <div class="sp-audio-ring pointer-events-none absolute w-36 h-36 rounded-full"
            :class="isActive() ? 'sp-breathe-inner bg-powerActive' : 'bg-powerRing'"
            :style="isActive() && audioSignalActive() ? { transform: 'scale(' + audioRingScale() + ')' } : {}"></div>
 
       <button type="button" @click="onPowerButtonClick()" :disabled="busy"
-              class="sp-power-btn relative z-10 w-36 h-36 rounded-full flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              class="sp-power-btn relative z-10 w-32 h-32 rounded-full flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
               :class="isActive() ? 'bg-powerActive text-powerActiveInk' : 'bg-powerIdle text-fg hover:bg-elevateHi'">
         <!-- Play / Power Icon when Stopped -->
         <svg x-show="!isActive()" class="w-10 h-10 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -126,7 +126,7 @@
     </section>
 
     <!-- Simplified Audio Signal Bar + Essential Controls -->
-    <section class="w-full space-y-2.5">
+    <section class="w-full space-y-2">
 
       <!-- Clean Minimal Stereo Signal Strip -->
       <div class="px-4 py-2.5 rounded-[16px] bg-tile space-y-1.5">
@@ -154,7 +154,7 @@
       </div>
 
       <!-- SENDER Essential Controls -->
-      <div x-show="role === 'sender'" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="opacity-0 translate-y-1.5" x-transition:enter-end="opacity-100 translate-y-0" class="space-y-2.5">
+      <div x-show="role === 'sender'" x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="opacity-0 translate-y-1.5" x-transition:enter-end="opacity-100 translate-y-0" class="space-y-2">
         <!-- Custom Receiver Selector Dropdown -->
         <div class="relative" @click.outside="if (openDropdown === 'peer') openDropdown = null">
           <button type="button" role="combobox" :aria-expanded="openDropdown === 'peer'"
@@ -230,10 +230,32 @@
                   :class="testPlaying ? 'bg-elevateHi text-fg' : 'bg-tile text-fg hover:bg-elevate'"
                   x-text="testPlaying ? t('test_playing') : t('test_sound')"></button>
         </div>
+
+        <!-- Dynamic 2-Way Server Speaker Output Volume -->
+        <div x-show="activeOrSelectedPeer()" x-cloak
+             class="px-2.5 py-1.5 rounded-[16px] bg-tile flex items-center gap-2">
+          <button type="button" @click="stepOutputVolume(-5)" aria-label="Decrease speaker volume"
+                  class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M4 10a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H4.75A.75.75 0 0 1 4 10Z"/>
+            </svg>
+          </button>
+          <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('speaker_volume')"></span>
+          <input type="range" min="0" max="100" aria-label="Speaker volume" class="sp-slider flex-1"
+                 :style="`--pct:${outputVolumePct}%`"
+                 :value="outputVolumePct" @input="setOutputVolume($event.target.value)">
+          <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right shrink-0" x-text="outputVolumePct + '%'"></span>
+          <button type="button" @click="stepOutputVolume(5)" aria-label="Increase speaker volume"
+                  class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <!-- RECEIVER Essential Controls -->
-      <div x-show="role === 'receiver'" x-cloak x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="opacity-0 translate-y-1.5" x-transition:enter-end="opacity-100 translate-y-0" class="space-y-2.5">
+      <div x-show="role === 'receiver'" x-cloak x-transition:enter="transition-[opacity,transform] duration-200 ease-out" x-transition:enter-start="opacity-0 translate-y-1.5" x-transition:enter-end="opacity-100 translate-y-0" class="space-y-2">
         <!-- Custom Output Speaker Dropdown (Opens upward cleanly so never clipped) -->
         <div class="relative" @click.outside="if (openDropdown === 'sink') openDropdown = null">
           <button type="button" role="combobox" :aria-expanded="openDropdown === 'sink'"
@@ -291,12 +313,24 @@
         </div>
 
         <!-- Dynamic Speaker Output Volume -->
-        <div class="px-3.5 py-2.5 rounded-[16px] bg-tile flex items-center gap-3">
+        <div class="px-2.5 py-1.5 rounded-[16px] bg-tile flex items-center gap-2">
+          <button type="button" @click="stepOutputVolume(-5)" aria-label="Decrease speaker volume"
+                  class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M4 10a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H4.75A.75.75 0 0 1 4 10Z"/>
+            </svg>
+          </button>
           <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('speaker_volume')"></span>
-          <input type="range" min="0" max="100" class="sp-slider flex-1"
-                 :style="`--pct:${telemetry.output_volume_pct ?? 100}%`"
-                 :value="telemetry.output_volume_pct" @input="setOutputVolume($event.target.value)">
-          <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right" x-text="(telemetry.output_volume_pct ?? 100) + '%'"></span>
+          <input type="range" min="0" max="100" aria-label="Speaker volume" class="sp-slider flex-1"
+                 :style="`--pct:${outputVolumePct}%`"
+                 :value="outputVolumePct" @input="setOutputVolume($event.target.value)">
+          <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right shrink-0" x-text="outputVolumePct + '%'"></span>
+          <button type="button" @click="stepOutputVolume(5)" aria-label="Increase speaker volume"
+                  class="sp-btn w-11 h-11 rounded-[10px] bg-elevate hover:bg-elevateHi text-fg flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/>
+            </svg>
+          </button>
         </div>
 
         <!-- Compact Connected Senders Mixer (Only shown when senders are active) -->

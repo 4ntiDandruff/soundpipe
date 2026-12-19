@@ -72,6 +72,9 @@ function soundpipeApp() {
     selectedPeerId: null,
     testPlaying: false,
     testTimer: null,
+    outputVolumePct: 100,
+    lastVolTouchMs: 0,
+    volSendTimer: null,
     lanBufferOptions: [15, 20, 25, 35],
     wanBufferOptions: [20, 30, 40, 60],
     bitrateOptions: [128, 160, 192],
@@ -371,6 +374,15 @@ function soundpipeApp() {
           if (ev && ev.payload) {
             this.telemetry = ev.payload;
             this.receiverRunning = Boolean(ev.payload.receiver_running);
+            if (
+              typeof ev.payload.output_volume_pct === "number" &&
+              Date.now() - this.lastVolTouchMs > 450
+            ) {
+              this.outputVolumePct = Math.max(
+                0,
+                Math.min(100, Math.round(ev.payload.output_volume_pct))
+              );
+            }
           }
         });
         await window.__TAURI__.event.listen("daemon-status", (ev) => {
@@ -420,6 +432,15 @@ function soundpipeApp() {
       this.receiverRunning = Boolean(st.receiver_running);
       if (st.telemetry) {
         this.telemetry = st.telemetry;
+        if (
+          typeof st.telemetry.output_volume_pct === "number" &&
+          Date.now() - this.lastVolTouchMs > 450
+        ) {
+          this.outputVolumePct = Math.max(
+            0,
+            Math.min(100, Math.round(st.telemetry.output_volume_pct))
+          );
+        }
       }
       this.applyTheme();
     },
@@ -586,13 +607,35 @@ function soundpipeApp() {
       }
     },
 
-    async setOutputVolume(volumePct) {
-      const pct = Math.max(0, Math.min(100, Number(volumePct)));
+    setOutputVolume(volumePct) {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(volumePct))));
+      this.outputVolumePct = pct;
       this.telemetry.output_volume_pct = pct;
-      await this.invokeIpc({
+      this.lastVolTouchMs = Date.now();
+      if (this.volSendTimer) clearTimeout(this.volSendTimer);
+      this.volSendTimer = setTimeout(() => {
+        this.volSendTimer = null;
+        this.invokeIpc({
+          cmd: "set_output_volume",
+          volume_pct: pct
+        }).catch(() => {});
+      }, 35);
+    },
+
+    stepOutputVolume(delta) {
+      const current = Number(this.outputVolumePct ?? this.telemetry.output_volume_pct ?? 100);
+      const pct = Math.max(0, Math.min(100, Math.round(current + Number(delta))));
+      this.outputVolumePct = pct;
+      this.telemetry.output_volume_pct = pct;
+      this.lastVolTouchMs = Date.now();
+      if (this.volSendTimer) {
+        clearTimeout(this.volSendTimer);
+        this.volSendTimer = null;
+      }
+      this.invokeIpc({
         cmd: "set_output_volume",
         volume_pct: pct
-      });
+      }).catch(() => {});
     },
 
     async setSenderTrim(senderId, trimPct) {

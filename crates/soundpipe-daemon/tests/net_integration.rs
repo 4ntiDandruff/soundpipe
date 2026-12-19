@@ -529,3 +529,101 @@ async fn test_sender_control_wait_closed_wakes_immediately_on_receiver_shutdown(
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn test_linux_sender_2way_remote_volume_sync_in_session_and_standalone() {
+    let dir = tempdir().unwrap();
+    let srv_state = DaemonState::new(dir.path().join("srv")).unwrap();
+    srv_state.publish_output_volume(82).await;
+
+    let ctrl_srv = ReceiverControlServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        47199,
+        srv_state.clone(),
+        KeepaliveConfig::default(),
+    )
+    .await
+    .unwrap();
+    let addr = ctrl_srv.local_addr();
+
+    let pin = srv_state
+        .start_pairing(Duration::from_secs(60))
+        .await
+        .pin
+        .unwrap();
+    let peer = SenderControlClient::pair(addr, &pin, "hizam-linux-sender")
+        .await
+        .unwrap();
+
+    // 1. Standalone GET returns server's 82%
+    let got_init = SenderControlClient::get_remote_output_volume_standalone(addr, &peer)
+        .await
+        .unwrap();
+    assert_eq!(got_init, 82);
+
+    // 2. Open live session: initial server volume 82% pushed immediately
+    let (_cancel_tx, cancel_rx) = watch::channel(false);
+    let active = SenderControlClient::connect(
+        addr,
+        &peer,
+        TransportMode::LanPcm,
+        25,
+        160,
+        KeepaliveConfig::default(),
+        cancel_rx,
+    )
+    .await
+    .unwrap();
+
+    let mut srv_vol_rx = active.subscribe_server_volume();
+    let initial = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(v) = *srv_vol_rx.borrow_and_update() {
+                return v;
+            }
+            srv_vol_rx.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(initial, 82);
+
+    // 3. Linux Sender adjusts volume -> server updates to 65%
+    active.set_remote_output_volume(65);
+    let synced_srv = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if srv_state.current_output_volume().await == 65 {
+                return 65u8;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(synced_srv, 65);
+
+    // 4. Server publishes 45% (e.g. from Android phone) -> Linux Sender receives 45% live
+    srv_state.publish_output_volume(45).await;
+    let synced_cli = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if *srv_vol_rx.borrow_and_update() == Some(45) {
+                return 45u8;
+            }
+            srv_vol_rx.changed().await.ok();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(synced_cli, 45);
+
+    active.shutdown();
+
+    // 5. Standalone SET while idle -> updates server to 75%
+    let standalone_set = SenderControlClient::set_remote_output_volume_standalone(addr, &peer, 75)
+        .await
+        .unwrap();
+    assert_eq!(standalone_set, 75);
+    assert_eq!(srv_state.current_output_volume().await, 75);
+
+    ctrl_srv.shutdown();
+}

@@ -58,6 +58,7 @@ impl LiveReceiver {
 
 struct LiveSender {
     cancel_tx: watch::Sender<bool>,
+    remote_vol_tx: watch::Sender<Option<u8>>,
     frame_samples: usize,
     test_overlay: Arc<StdMutex<VecDeque<Vec<f32>>>>,
     test_notify: Arc<Notify>,
@@ -234,23 +235,81 @@ impl DaemonRuntime {
                 }
             }
             IpcRequest::SetOutputVolume { volume_pct } => {
-                let sink = self
-                    .state
-                    .inner
-                    .read()
-                    .await
-                    .config
-                    .output_sink
-                    .clone()
-                    .unwrap_or_default();
-                match set_sink_volume_pct(&sink, volume_pct).await {
-                    Ok(clamped) => {
-                        self.state.publish_output_volume(clamped).await;
-                        IpcResponse::Ok {
-                            message: format!("output volume set to {clamped}%"),
+                let clamped = volume_pct.min(100);
+                let (rx_running, role, sink, active_peer) = {
+                    let guard = self.state.inner.read().await;
+                    let target_peer = guard
+                        .connected_peer_id
+                        .as_ref()
+                        .and_then(|id| guard.peers.iter().find(|p| &p.peer_id == id))
+                        .or_else(|| {
+                            guard
+                                .peers
+                                .iter()
+                                .find(|p| p.auto_connect && p.control_port > 0)
+                        })
+                        .or_else(|| guard.peers.iter().find(|p| p.control_port > 0))
+                        .cloned();
+                    (
+                        guard.receiver_running,
+                        guard.config.role,
+                        guard.config.output_sink.clone().unwrap_or_default(),
+                        target_peer,
+                    )
+                };
+
+                if rx_running {
+                    match set_sink_volume_pct(&sink, clamped).await {
+                        Ok(final_pct) => {
+                            self.state.publish_output_volume(final_pct).await;
+                            IpcResponse::Ok {
+                                message: format!("output volume set to {final_pct}%"),
+                            }
                         }
+                        Err(e) => err_resp("volume_failed", &e.to_string()),
                     }
-                    Err(e) => err_resp("volume_failed", &e.to_string()),
+                } else if let Some(live) = self.sender.lock().await.as_ref() {
+                    let _ = live.remote_vol_tx.send(Some(clamped));
+                    self.state.publish_output_volume(clamped).await;
+                    IpcResponse::Ok {
+                        message: format!("remote speaker volume set to {clamped}%"),
+                    }
+                } else if role == DaemonRole::Sender {
+                    if let Some(peer) = active_peer {
+                        let addr_raw = format!("{}:{}", peer.last_addr, peer.control_port);
+                        match resolve_host_port(&addr_raw, DEFAULT_CONTROL_PORT) {
+                            Some(addr) => {
+                                match SenderControlClient::set_remote_output_volume_standalone(
+                                    addr, &peer, clamped,
+                                )
+                                .await
+                                {
+                                    Ok(final_pct) => {
+                                        self.state.publish_output_volume(final_pct).await;
+                                        IpcResponse::Ok {
+                                            message: format!(
+                                                "remote speaker volume set to {final_pct}%"
+                                            ),
+                                        }
+                                    }
+                                    Err(e) => err_resp("volume_failed", &e.to_string()),
+                                }
+                            }
+                            None => err_resp("invalid_addr", "invalid peer address"),
+                        }
+                    } else {
+                        err_resp("no_receiver", "Select or pair a receiver first")
+                    }
+                } else {
+                    match set_sink_volume_pct(&sink, clamped).await {
+                        Ok(final_pct) => {
+                            self.state.publish_output_volume(final_pct).await;
+                            IpcResponse::Ok {
+                                message: format!("output volume set to {final_pct}%"),
+                            }
+                        }
+                        Err(e) => err_resp("volume_failed", &e.to_string()),
+                    }
                 }
             }
             IpcRequest::RevokePeer { peer_id } => {
@@ -504,6 +563,7 @@ impl DaemonRuntime {
         let _ = self.state.save_peers().await;
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        let (remote_vol_tx, remote_vol_rx_master) = watch::channel::<Option<u8>>(None);
         let test_overlay = Arc::new(StdMutex::new(VecDeque::<Vec<f32>>::new()));
         let test_notify = Arc::new(Notify::new());
         let overlay_bg = test_overlay.clone();
@@ -550,6 +610,35 @@ impl DaemonRuntime {
                     }
                 };
 
+                if let Some(initial_srv_vol) = ctrl.server_output_volume() {
+                    st.publish_output_volume(initial_srv_vol).await;
+                }
+                let mut srv_vol_sub = ctrl.subscribe_server_volume();
+                let st_vol_in = st.clone();
+                let vol_in_task = tokio::spawn(async move {
+                    let initial = *srv_vol_sub.borrow_and_update();
+                    if let Some(v) = initial {
+                        st_vol_in.publish_output_volume(v).await;
+                    }
+                    while srv_vol_sub.changed().await.is_ok() {
+                        let next = *srv_vol_sub.borrow_and_update();
+                        if let Some(v) = next {
+                            st_vol_in.publish_output_volume(v).await;
+                        }
+                    }
+                });
+
+                let mut cli_vol_sub = remote_vol_rx_master.clone();
+                let _ = cli_vol_sub.borrow_and_update();
+                let ctrl_vol_tx = ctrl.remote_vol_sender();
+                let vol_out_task = tokio::spawn(async move {
+                    while cli_vol_sub.changed().await.is_ok() {
+                        if let Some(v) = *cli_vol_sub.borrow_and_update() {
+                            let _ = ctrl_vol_tx.send(Some(v));
+                        }
+                    }
+                });
+
                 let media_addr = SocketAddr::new(ctrl.session.server_ip, ctrl.session.udp_port);
                 let Ok(mut udp) = UdpMediaSender::new(
                     media_addr,
@@ -559,6 +648,8 @@ impl DaemonRuntime {
                 )
                 .await
                 else {
+                    vol_in_task.abort();
+                    vol_out_task.abort();
                     ctrl.shutdown();
                     tokio::time::sleep(backoff).await;
                     continue;
@@ -596,6 +687,8 @@ impl DaemonRuntime {
                             biased;
                             _ = cancel_rx.changed() => {
                                 if *cancel_rx.borrow() {
+                                    vol_in_task.abort();
+                                    vol_out_task.abort();
                                     ctrl.shutdown();
                                     return;
                                 }
@@ -607,6 +700,8 @@ impl DaemonRuntime {
                             }
                             chunk_opt = frame_rx.recv() => {
                                 let Some(mut chunk) = chunk_opt else {
+                                    vol_in_task.abort();
+                                    vol_out_task.abort();
                                     ctrl.shutdown();
                                     return;
                                 };
@@ -635,6 +730,8 @@ impl DaemonRuntime {
                             biased;
                             _ = cancel_rx.changed() => {
                                 if *cancel_rx.borrow() {
+                                    vol_in_task.abort();
+                                    vol_out_task.abort();
                                     ctrl.shutdown();
                                     return;
                                 }
@@ -646,6 +743,8 @@ impl DaemonRuntime {
                             }
                             chunk_opt = frame_rx.recv() => {
                                 let Some(mut chunk) = chunk_opt else {
+                                    vol_in_task.abort();
+                                    vol_out_task.abort();
                                     ctrl.shutdown();
                                     return;
                                 };
@@ -669,6 +768,8 @@ impl DaemonRuntime {
                             biased;
                             _ = cancel_rx.changed() => {
                                 if *cancel_rx.borrow() {
+                                    vol_in_task.abort();
+                                    vol_out_task.abort();
                                     ctrl.shutdown();
                                     return;
                                 }
@@ -684,6 +785,8 @@ impl DaemonRuntime {
                             }
                             chunk_opt = frame_rx.recv() => {
                                 let Some(chunk) = chunk_opt else {
+                                    vol_in_task.abort();
+                                    vol_out_task.abort();
                                     ctrl.shutdown();
                                     return;
                                 };
@@ -717,6 +820,8 @@ impl DaemonRuntime {
                         guard.sender_telemetry.clipped_samples = meter.total_clipped;
                     }
                 }
+                vol_in_task.abort();
+                vol_out_task.abort();
                 ctrl.shutdown();
             }
 
@@ -727,6 +832,7 @@ impl DaemonRuntime {
 
         *self.sender.lock().await = Some(LiveSender {
             cancel_tx,
+            remote_vol_tx,
             frame_samples,
             test_overlay,
             test_notify,
@@ -973,17 +1079,39 @@ impl DaemonRuntime {
             )
         };
 
+        if role == DaemonRole::Sender && !is_sender_connected {
+            let idle_peer = {
+                let mut guard = self.state.inner.write().await;
+                guard.active_alerts.clear();
+                guard
+                    .peers
+                    .iter()
+                    .find(|p| p.auto_connect && p.control_port > 0)
+                    .or_else(|| guard.peers.iter().find(|p| p.control_port > 0))
+                    .cloned()
+            };
+            if let Some(peer) = idle_peer {
+                let addr_raw = format!("{}:{}", peer.last_addr, peer.control_port);
+                if let Some(addr) = resolve_host_port(&addr_raw, DEFAULT_CONTROL_PORT) {
+                    if let Ok(Ok(vol)) = tokio::time::timeout(
+                        Duration::from_millis(600),
+                        SenderControlClient::get_remote_output_volume_standalone(addr, &peer),
+                    )
+                    .await
+                    {
+                        self.state.publish_output_volume(vol).await;
+                    }
+                }
+            }
+            return;
+        }
+
         let Ok(Ok(dump)) = tokio::task::spawn_blocking(run_pw_dump).await else {
             return;
         };
 
         match role {
             DaemonRole::Sender => {
-                if !is_sender_connected {
-                    self.state.inner.write().await.active_alerts.clear();
-                    return;
-                }
-
                 // Zero-touch auto-bypass EasyEffects and auto-unmute soundpipe_out without blocking
                 let raw_alerts: Vec<GainGuardAlert> = inspect_client_graph(&dump);
                 let mut remaining = Vec::new();

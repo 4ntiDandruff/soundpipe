@@ -22,6 +22,8 @@ pub struct ActiveSenderControl {
     pub session: ActiveSessionInfo,
     cancel_tx: watch::Sender<bool>,
     closed_rx: watch::Receiver<bool>,
+    remote_vol_tx: watch::Sender<Option<u8>>,
+    server_vol_rx: watch::Receiver<Option<u8>>,
     task: JoinHandle<()>,
 }
 
@@ -32,6 +34,22 @@ impl ActiveSenderControl {
 
     pub async fn wait_closed(&mut self) {
         let _ = self.closed_rx.wait_for(|&closed| closed).await;
+    }
+
+    pub fn set_remote_output_volume(&self, volume_pct: u8) {
+        let _ = self.remote_vol_tx.send(Some(volume_pct.min(100)));
+    }
+
+    pub fn remote_vol_sender(&self) -> watch::Sender<Option<u8>> {
+        self.remote_vol_tx.clone()
+    }
+
+    pub fn server_output_volume(&self) -> Option<u8> {
+        *self.server_vol_rx.borrow()
+    }
+
+    pub fn subscribe_server_volume(&self) -> watch::Receiver<Option<u8>> {
+        self.server_vol_rx.clone()
     }
 
     pub fn shutdown(self) {
@@ -163,60 +181,8 @@ impl SenderControlClient {
         keepalive: KeepaliveConfig,
         mut ext_cancel: watch::Receiver<bool>,
     ) -> Result<ActiveSenderControl, DaemonError> {
-        let psk = peer.decode_psk()?;
-        let mut stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
-            .await
-            .map_err(|_| DaemonError::Auth("connect timeout".into()))??;
-        let _ = stream.set_nodelay(true);
-
-        let client_nonce = generate_random_bytes::<32>();
-        write_frame(
-            &mut stream,
-            &ControlMsg::AuthHello {
-                peer_id: peer.peer_id.clone(),
-                client_nonce_hex: hex::encode(client_nonce),
-            },
-        )
-        .await?;
-
-        let chal = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut stream))
-            .await
-            .map_err(|_| DaemonError::Auth("auth challenge timeout".into()))??;
-
-        let (server_nonce_hex, server_mac_hex) = match chal {
-            ControlMsg::AuthChallenge {
-                server_nonce_hex,
-                server_mac_hex,
-            } => (server_nonce_hex, server_mac_hex),
-            ControlMsg::Error { code, message } => return Err(map_server_error(&code, &message)),
-            _ => return Err(DaemonError::Auth("unexpected auth challenge".into())),
-        };
-
-        let server_nonce = decode_fixed_32(&server_nonce_hex)
-            .ok_or_else(|| DaemonError::Auth("invalid server_nonce".into()))?;
-        let server_mac = decode_fixed_32(&server_mac_hex)
-            .ok_or_else(|| DaemonError::Auth("invalid server_mac".into()))?;
-
-        if !verify_auth_mac(
-            &psk,
-            b"server",
-            &peer.peer_id,
-            &client_nonce,
-            &server_nonce,
-            &server_mac,
-        ) {
-            return Err(DaemonError::Auth("server HMAC verification failed".into()));
-        }
-
-        let client_mac =
-            compute_auth_mac(&psk, b"client", &peer.peer_id, &client_nonce, &server_nonce);
-        write_frame(
-            &mut stream,
-            &ControlMsg::AuthVerify {
-                client_mac_hex: hex::encode(client_mac),
-            },
-        )
-        .await?;
+        let (mut stream, psk, client_nonce, server_nonce) =
+            connect_and_authenticate(addr, peer).await?;
 
         let frame_ms = match mode {
             TransportMode::LanPcm => 5,
@@ -261,11 +227,26 @@ impl SenderControlClient {
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let (closed_tx, closed_rx) = watch::channel(false);
+        let (remote_vol_tx, mut remote_vol_rx) = watch::channel::<Option<u8>>(None);
+        let (server_vol_tx, server_vol_rx) = watch::channel::<Option<u8>>(None);
         let task = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(keepalive.ping_interval);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut last_seen = Instant::now();
+            let mut last_vol_sent_at = Instant::now() - Duration::from_secs(1);
+            let mut pending_vol: Option<u8> = None;
+
             loop {
+                let vol_flush_sleep = async {
+                    if pending_vol.is_some() {
+                        let wait =
+                            Duration::from_millis(35).saturating_sub(last_vol_sent_at.elapsed());
+                        tokio::time::sleep(wait).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                };
+
                 tokio::select! {
                     biased;
                     _ = cancel_rx.changed() => {
@@ -276,6 +257,30 @@ impl SenderControlClient {
                     _ = ext_cancel.changed() => {
                         if *ext_cancel.borrow() {
                             break;
+                        }
+                    }
+                    res = remote_vol_rx.changed() => {
+                        if res.is_ok() {
+                            let next_pct = *remote_vol_rx.borrow_and_update();
+                        if let Some(pct) = next_pct {
+                                if last_vol_sent_at.elapsed() >= Duration::from_millis(35) {
+                                    last_vol_sent_at = Instant::now();
+                                    pending_vol = None;
+                                    if write_frame(&mut stream, &ControlMsg::SetOutputVolume { volume_pct: pct }).await.is_err() {
+                                        break;
+                                    }
+                                } else {
+                                    pending_vol = Some(pct);
+                                }
+                            }
+                        }
+                    }
+                    _ = vol_flush_sleep => {
+                        if let Some(pct) = pending_vol.take() {
+                            last_vol_sent_at = Instant::now();
+                            if write_frame(&mut stream, &ControlMsg::SetOutputVolume { volume_pct: pct }).await.is_err() {
+                                break;
+                            }
                         }
                     }
                     _ = ticker.tick() => {
@@ -297,6 +302,10 @@ impl SenderControlClient {
                             Ok(ControlMsg::Pong { .. }) => {
                                 last_seen = Instant::now();
                             }
+                            Ok(ControlMsg::OutputVolumeChanged { volume_pct }) => {
+                                last_seen = Instant::now();
+                                let _ = server_vol_tx.send(Some(volume_pct.min(100)));
+                            }
                             Ok(_) => {
                                 last_seen = Instant::now();
                             }
@@ -312,8 +321,109 @@ impl SenderControlClient {
             session,
             cancel_tx,
             closed_rx,
+            remote_vol_tx,
+            server_vol_rx,
             task,
         })
+    }
+
+    pub async fn set_remote_output_volume_standalone(
+        addr: SocketAddr,
+        peer: &PeerRecord,
+        volume_pct: u8,
+    ) -> Result<u8, DaemonError> {
+        send_standalone_volume(addr, peer, Some(volume_pct.min(100))).await
+    }
+
+    pub async fn get_remote_output_volume_standalone(
+        addr: SocketAddr,
+        peer: &PeerRecord,
+    ) -> Result<u8, DaemonError> {
+        send_standalone_volume(addr, peer, None).await
+    }
+}
+
+async fn connect_and_authenticate(
+    addr: SocketAddr,
+    peer: &PeerRecord,
+) -> Result<(TcpStream, [u8; 32], [u8; 32], [u8; 32]), DaemonError> {
+    let psk = peer.decode_psk()?;
+    let mut stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
+        .await
+        .map_err(|_| DaemonError::Auth("connect timeout".into()))??;
+    let _ = stream.set_nodelay(true);
+
+    let client_nonce = generate_random_bytes::<32>();
+    write_frame(
+        &mut stream,
+        &ControlMsg::AuthHello {
+            peer_id: peer.peer_id.clone(),
+            client_nonce_hex: hex::encode(client_nonce),
+        },
+    )
+    .await?;
+
+    let chal = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut stream))
+        .await
+        .map_err(|_| DaemonError::Auth("auth challenge timeout".into()))??;
+
+    let (server_nonce_hex, server_mac_hex) = match chal {
+        ControlMsg::AuthChallenge {
+            server_nonce_hex,
+            server_mac_hex,
+        } => (server_nonce_hex, server_mac_hex),
+        ControlMsg::Error { code, message } => return Err(map_server_error(&code, &message)),
+        _ => return Err(DaemonError::Auth("unexpected auth challenge".into())),
+    };
+
+    let server_nonce = decode_fixed_32(&server_nonce_hex)
+        .ok_or_else(|| DaemonError::Auth("invalid server_nonce".into()))?;
+    let server_mac = decode_fixed_32(&server_mac_hex)
+        .ok_or_else(|| DaemonError::Auth("invalid server_mac".into()))?;
+
+    if !verify_auth_mac(
+        &psk,
+        b"server",
+        &peer.peer_id,
+        &client_nonce,
+        &server_nonce,
+        &server_mac,
+    ) {
+        return Err(DaemonError::Auth("server HMAC verification failed".into()));
+    }
+
+    let client_mac = compute_auth_mac(&psk, b"client", &peer.peer_id, &client_nonce, &server_nonce);
+    write_frame(
+        &mut stream,
+        &ControlMsg::AuthVerify {
+            client_mac_hex: hex::encode(client_mac),
+        },
+    )
+    .await?;
+
+    Ok((stream, psk, client_nonce, server_nonce))
+}
+
+async fn send_standalone_volume(
+    addr: SocketAddr,
+    peer: &PeerRecord,
+    set_pct: Option<u8>,
+) -> Result<u8, DaemonError> {
+    let (mut stream, _, _, _) = connect_and_authenticate(addr, peer).await?;
+    let msg = match set_pct {
+        Some(pct) => ControlMsg::SetOutputVolume {
+            volume_pct: pct.min(100),
+        },
+        None => ControlMsg::GetOutputVolume,
+    };
+    write_frame(&mut stream, &msg).await?;
+    let reply = tokio::time::timeout(Duration::from_secs(4), read_frame(&mut stream))
+        .await
+        .map_err(|_| DaemonError::Auth("volume command timeout".into()))??;
+    match reply {
+        ControlMsg::OutputVolumeChanged { volume_pct } => Ok(volume_pct.min(100)),
+        ControlMsg::Error { code, message } => Err(map_server_error(&code, &message)),
+        _ => Err(DaemonError::Auth("unexpected volume reply".into())),
     }
 }
 

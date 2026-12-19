@@ -258,6 +258,7 @@ impl DaemonState {
             let mut t = guard.sender_telemetry.clone();
             t.role = DaemonRole::Sender;
             t.receiver_running = guard.receiver_running;
+            t.output_volume_pct = guard.output_volume_pct;
             t.alerts = guard.active_alerts.clone();
             return t;
         }
