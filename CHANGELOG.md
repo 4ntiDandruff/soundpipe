@@ -3,6 +3,27 @@
 All notable changes to SoundPipe are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-19
+
+### Added
+- **2-Way Real-Time Speaker Volume Sync (4-Node Mesh)**: Synchronized Receiver output speaker volume in real time across the Receiver daemon, Linux Sender (`soundpiped`, `soundpipe-ctl volume`, and Desktop UI slider + `[-]`/`[+]` step buttons in both streaming and idle states), and Android Sender (`SetOutputVolume`/`GetOutputVolume`/`OutputVolumeChanged` over TCP control).
+- **Android Global Volume Key Priority & Anti-Kill**: Added `RemoteSessionCallback` on Android `MediaSession` (`20` steps / `5%` resolution), `Notification.MediaStyle` foreground service (`FOREGROUND_SERVICE_IMMEDIATE`, `android:stopWithTask="false"`), and passive-when-idle `VolumeKeyAccessibilityService` (`FLAG_REQUEST_FILTER_KEY_EVENTS`) so physical phone volume buttons control the server speaker consistently from any app or screen-off while streaming.
+- **Android Anti-Leak Phone Speaker Mute Guard**: Automatically mutes the local phone speaker during `Media` capture mode while keeping remote server speaker volume dynamic.
+- **Tactile UI Motion & Native Android Haptics**: Added `.sp-ink` touch waves, spring button transitions, `@starting-style` animated `<dialog>`/`::backdrop`, solid matte `--pct` slider tracks, and native `VibratorManager` haptic feedback (`EFFECT_CLICK`, `EFFECT_TICK`, `EFFECT_HEAVY_CLICK`).
+- **Wi-Fi QoS & Socket Buffering (`soundpipe-proto/src/net_opt.rs`)**: Added zero-dependency UDP `SO_RCVBUF`/`SO_SNDBUF` (`512 KiB` request -> `1 MiB` kernel) and `IP_TOS = 0xB8` (DSCP EF / WMM `AC_VO`) prioritization for LAN/Wi-Fi streaming.
+
+### Changed
+- Replaced the continuous `-12 dBFS` sine test tone with a warm `-18 dBFS` stereo studio chime (`C4 -> E4 -> C4+G4+C5`) and removed the green test-tone popup banner in favor of live L/R audio signal meter animation during test playback.
+- Changed `lock_output_unity` default to `false` so speaker volume stays dynamic across all nodes while keeping zero-power-saving audio guards active.
+- Upgraded `JitterBuffer` to handle Wi-Fi packet reordering up to 6 packets, `1500 ppm` clock drift tracking, time-reversed waveform-repeat PLC on 1-2 lost packets, 5 ms crossfade overflow trimming, and Android defaults (`lan_buffer_ms = 35`, `4x` `AudioRecord` buffer).
+
+### Fixed
+- Eliminated startup and notification-burst audio distortion by cleanly re-priming the jitter buffer after idle silence gaps and hardening audio anti-suspend paths.
+- Fixed PipeWire 1.6 / WirePlumber 0.5 BlueZ5 loopback volume readback in `gain_guard/graph.rs` by reading authoritative `PipeWire:Interface:Device` output `Route` volume instead of static `[1.0, 1.0]` filter node props.
+- Fixed `idle_pace` double-pumping test tones during live streaming via a `60 ms` live-frame inactivity cutoff.
+- Fixed live L/R `LevelMeter` telemetry staying idle during Android standalone `Test Sound`.
+- Tightened Desktop UI vertical spacing so both Sender and Receiver tabs fit `560x680` with `0` vertical overflow and `>= 44x44px` interactive controls.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

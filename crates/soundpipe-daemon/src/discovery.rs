@@ -112,7 +112,7 @@ impl MdnsService {
                             .unwrap_or(soundpipe_proto::control::DEFAULT_MEDIA_PORT);
                         let version = info
                             .get_property_val_str("version")
-                            .unwrap_or("0.1.0")
+                            .unwrap_or(env!("CARGO_PKG_VERSION"))
                             .to_string();
                         let instance = info
                             .get_fullname()
