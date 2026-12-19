@@ -48,22 +48,29 @@ adb -s <PHONE_IP>:5555 install -r target/dist/soundpipe-sender-android-arm64.apk
 ```
 
 ### Rollback Cepat
-Jika pembaruan gagal atau memicu regresi audio:
+
+**Jalur Instan (dari GitHub Releases tanpa kompilasi ulang):**
 ```bash
-# 1. Lihat commit kerja terakhir lalu revert commit bermasalah
+mkdir -p /tmp/soundpipe-rollback && cd /tmp/soundpipe-rollback
+gh release download v0.1.0 -R 4ntiDandruff/soundpipe -p SoundPipe_0.1.0_amd64.deb -p SHA256SUMS.txt
+grep SoundPipe_0.1.0_amd64.deb SHA256SUMS.txt | sha256sum -c -
+sudo dpkg -i SoundPipe_0.1.0_amd64.deb
+systemctl --user daemon-reload && systemctl --user restart soundpiped.service
+rm -rf /tmp/soundpipe-rollback
+soundpipe-ctl status && soundpipe-ctl gain-guard && soundpipe-ctl test-tone
+```
+
+**Jalur Source (revert commit bermasalah lalu bangun ulang):**
+```bash
 git log --oneline -n 5
 git revert --no-edit <BAD_COMMIT_HASH>
-
-# 2. Bangun ulang & pasang paket target yang terdampak
 (cd apps/desktop/src-tauri && CARGO_INCREMENTAL=0 cargo tauri build --bundles deb)
 sudo dpkg -i target/release/bundle/deb/SoundPipe_0.1.0_amd64.deb
 systemctl --user daemon-reload && systemctl --user restart soundpiped.service
-
-# 3. Untuk Android (bila APK terdampak)
+# Untuk Android bila APK terdampak:
 ./apps/android-sender/build-apk.sh
 adb -s <PHONE_IP>:5555 install -r target/dist/soundpipe-sender-android-arm64.apk
-
-# 4. Verifikasi pasca-rollback
+# Verifikasi pasca-rollback:
 soundpipe-ctl status && soundpipe-ctl gain-guard && soundpipe-ctl test-tone
 ```
 
@@ -92,14 +99,14 @@ adb -s <PHONE_IP>:5555 logcat -d -s SoundPipe.Service:W SoundPipe.Activity:W Sou
 ## Gejala Umum & Penanganan
 
 - **Volume di pengirim kecil atau EasyEffects membajak output** -> Cek `soundpipe-ctl gain-guard` -> Jalankan `soundpipe-ctl gain-guard fix bypass_easyeffects` dan `soundpipe-ctl gain-guard fix unmute_sender`.
-- **Bluetooth turun ke profil HFP (`msbc`) setelah restart WirePlumber** -> Cek profil di `wpctl status` -> Sambung ulang perangkat lewat `bluetoothctl`, lalu jalankan `soundpipe-ctl bt-sbc-xq <DEVICE_NAME>` dan `soundpipe-ctl gain-guard fix lock_unity`.
+- **Bluetooth turun ke profil HFP (`msbc`) setelah restart WirePlumber** -> Cek codec lewat `pw-dump | grep -iE "api.bluez5.(profile|codec)"` -> Jalankan `bluetoothctl disconnect <BT_MAC> && sleep 2 && bluetoothctl connect <BT_MAC>`, lalu `soundpipe-ctl bt-sbc-xq <BLUEZ_CARD_NAME>` dan `soundpipe-ctl gain-guard fix lock_unity`.
 - **Receiver di-restart saat Sender hening** -> Sender Linux & Android otomatis mendeteksi putusnya TCP via `wait_closed()` dan tersambung ulang dalam `<= 3 detik`; bila tetap terputus, cek jaringan/firewall TCP `47100` dan `journalctl --user -u soundpiped.service -n 30`.
 - **Audio Android Media berhenti saat layar mati** -> Buka ikon Pengaturan di aplikasi Android -> ketuk **Disable Battery Limit** agar aplikasi bebas pembatasan hemat baterai OS.
 - **Dialog Android Media hanya menawarkan 1 aplikasi** -> Pastikan APK yang terpasang adalah build terbaru (`MediaProjectionConfig.createConfigForDefaultDisplay()`), lalu pilih **Bagikan seluruh layar**.
 
 ## Backup, Pemulihan & Cek Integritas Data
 
-Setiap penyimpanan `config.toml` (`0644`) dan `peers.json` (`0600`) otomatis menulis salinan cadangan atomic `config.toml.bak` dan `peers.json.bak` (mode sama). Bila berkas utama corrupt atau terhapus, `load_config()` dan `load_peers()` otomatis memulihkan dari `.bak` saat daemon mulai.
+Setiap penyimpanan `config.toml` (`0644`) dan `peers.json` (`0600`) otomatis menulis salinan cadangan atomik `config.toml.bak` dan `peers.json.bak` (mode sama). Bila berkas utama korup atau terhapus, `load_config()` dan `load_peers()` otomatis memulihkan dari `.bak` saat daemon mulai.
 
 Untuk cadangan luar-mesin (opsional sebelum migrasi OS):
 
@@ -115,8 +122,8 @@ install -m 600 /tmp/soundpipe-backup/peers.json ~/.config/soundpipe/peers.json
 systemctl --user restart soundpiped.service
 rm -rf /tmp/soundpipe-backup
 
-# Cek integritas konfigurasi & peers.json (exit 0 = valid, exit 1 = rusak)
-python3 -c 'import json, tomllib, pathlib; d = pathlib.Path.home() / ".config/soundpipe"; tomllib.loads((d / "config.toml").read_text()); assert isinstance(json.loads((d / "peers.json").read_text()), list); print("OK")'
+# Cek integritas konfigurasi, peers.json, .bak, dan izin 0600 (exit 0 = valid, exit 1 = rusak)
+python3 -c 'import json, stat, tomllib, pathlib; d = pathlib.Path.home() / ".config/soundpipe"; tomllib.loads((d / "config.toml").read_text()); p = d / "peers.json"; assert isinstance(json.loads(p.read_text()), list); assert (p.stat().st_mode & 0o777) == 0o600; cb = d / "config.toml.bak"; (tomllib.loads(cb.read_text()) if cb.exists() else None); pb = d / "peers.json.bak"; (assert_ok := (not pb.exists()) or (isinstance(json.loads(pb.read_text()), list) and (pb.stat().st_mode & 0o777) == 0o600)); assert assert_ok; print("OK")'
 ```
 
 ## Batas Sadar (Known Limits)

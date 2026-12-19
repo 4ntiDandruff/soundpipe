@@ -1,70 +1,68 @@
 # SoundPipe
 
-Zero-bloat audio tunneling suite for streaming Linux desktop and Android audio to speakers or Bluetooth devices hosted on another Linux PC over LAN or Tailscale/WAN.
+Alat streaming audio lintas perangkat untuk menyalurkan suara desktop Linux dan ponsel Android ke speaker atau perangkat Bluetooth di PC Linux lain lewat LAN maupun Tailscale. Dibangun berbasis daemon Rust + PipeWire (`soundpiped`), CLI (`soundpipe-ctl`), GUI desktop Tauri v2 (`soundpipe`), dan APK Android Sender (`1.7 MB`) tanpa Node.js maupun Gradle.
 
-Built with a headless Rust + PipeWire daemon (`soundpiped`), CLI (`soundpipe-ctl`), Tauri v2 desktop GUI (`soundpipe`), and a Zero-Gradle Android Sender APK (`id.web.megapass.soundpipe`). No Electron, no Node.js runtime, no Gradle, no `libroc` dependency, and zero digital clipping on multi-sender mixes.
-
-## Topology
+## Topologi
 
 ```text
-[Linux Sender PC] --(Audio/Sink pw_stream)--> [soundpiped] ===(ChaCha20-Poly1305 UDP)===\
-                                                                                        +--> [soundpiped Receiver]
-[Android Sender]  --(Media/Mic + Rust JNI)--> [APK FGS]    ===(LAN PCM or WAN Opus+FEC)=/      |
-                                                                                               v
-                                                                                 [Multi-Sender Mixer + -0.5 dBFS Brickwall]
-                                                                                               |
-                                                                                               v
-                                                                                 [PipeWire Output / Bluetooth SBC-XQ + AVRCP 100%]
+[Linux Sender PC] --(Audio/Sink pw_stream)--> [soundpiped] ===(ChaCha20-Poly1305 UDP)===                                                                                        +--> [soundpiped Receiver]
+[Android Sender]  --(Media/Mic + Rust JNI)--> [APK FGS]    ===(LAN PCM / WAN Opus+FEC)=/      |
+                                                                                              v
+                                                                                [Multi-Sender Mixer + -0.5 dBFS Brickwall]
+                                                                                              |
+                                                                                              v
+                                                                                [PipeWire Output / Bluetooth SBC-XQ + AVRCP 100%]
 ```
 
-## Highlights
+## Kemampuan Utama
 
-- **Explicit Transport Profiles**: `LAN Lossless PCM` (48 kHz stereo S16LE, 5 ms frames, `<= 1028 B` IP/UDP safe inside 1280 B Tailscale MTU) and `Tailscale / WAN Opus + FEC` (128-192 kbps with in-band FEC and PLC).
-- **Secure Zero-Friction Pairing**: One-time 6-digit PIN via **SPAKE2** (Ed25519, 120 s TTL, 5-attempt/60 s IP lockout) exchanging a persistent 256-bit PSK (`0600` atomic `peers.json`), with always-on `ChaCha20-Poly1305` AEAD and a 64-packet replay window.
-- **Multi-Sender Mixer & Anti-Pop DSP**: Simultaneous Linux + Android streams with per-sender cubic trim, mute, 5 ms slew de-click ramp, live dBFS meters, and a lookahead `-0.5 dBFS` brickwall limiter (`0` clips at full scale).
-- **24/7 Resilience & Gain-Guard**: Auto-bypasses client EasyEffects output hijacking (with backup, keeping mic effects intact), traverses receiver dead-knob sinks, locks BlueZ AVRCP to `127/127`, upgrades to `SBC-XQ`, disables WirePlumber idle suspend (`51-soundpipe-no-suspend.conf`), and survives OOM pressure (`MemoryLow=32M`, `OOMScoreAdjust=100`).
-- **Zero-Gradle Android Sender**: 1.7 MB `arm64-v8a` APK (minSdk 29 / targetSdk 34) pairing a local WebView Hero-First UI and pure-Java Foreground Service (`Media` via `AudioPlaybackCapture` + `Mic`) with the shared Rust JNI core and static ARM64 NEON `libopus.a`.
+- **Dua Profil Transpor Eksplisit**: `LAN PCM` (48 kHz stereo S16LE, frame 5 ms, `<= 1028 B` aman di dalam MTU Tailscale 1280 B) dan `Tailscale / WAN Opus + FEC` (128-192 kbps dengan In-Band FEC dan PLC).
+- **Pairing PIN Sekali Pakai & Enkripsi Penuh**: Pairing 6 digit lewat SPAKE2 Ed25519 (TTL 120 detik, kunci IP setelah 5 kali salah/60 detik) untuk menukar PSK 256-bit (`peers.json` izin `0600`), dilanjutkan enkripsi paket UDP `ChaCha20-Poly1305` AEAD dengan replay window 64 paket.
+- **Mixer Multi-Sender Bebas Klip**: Menggabungkan aliran PC Linux dan ponsel Android bersamaan dengan trim kubik per pengirim, mute, ramp de-click 5 ms, meter dBFS langsung, serta lookahead brickwall limiter `-0.5 dBFS` (`0` clips pada skala penuh).
+- **Ketahanan 24/7 & Gain-Guard**: Mem-bypass pembajakan output EasyEffects (efek mikrofon tetap aktif), mengunci volume sink dan Bluetooth AVRCP ke `100%`, beralih ke profil `SBC-XQ`, mematikan suspend idle WirePlumber (`51-soundpipe-no-suspend.conf`), mendeteksi putus TCP saat hening berbasis event (`<= 3 detik` reconnect), serta menjaga cadangan atomik `.bak` untuk konfigurasi dan daftar peer.
+- **Android Sender Ringkas**: APK `arm64-v8a` `1.7 MB` (minSdk 29 / targetSdk 34) memakai WebView UI lokal, Foreground Service Java (`Media` via `AudioPlaybackCapture` dan `Mic`), serta core Rust JNI + `libopus.a` statis.
 
-## Tech Stack
+## Stack & Spesifikasi Terukur
 
-- **Core / Daemon / CLI**: Rust (`tokio`, `pipewire`, `libopus` FFI, `spake2`, `chacha20poly1305`, `mdns-sd`, `zbus`)
-- **Desktop UI**: Tauri v2 + static HTML + Tailwind v4 Standalone CLI (`--minify`) + vendored Alpine.js v3 (`en`/`id`, borderless dark OLED matte + light matte)
-- **Android Sender**: Pure Java (`javac -source 8 -target 8`, `aapt2`, `d8`, `apksigner`) + WebView + Rust `cdylib` JNI (`crates/soundpipe-android-jni`)
+- **Daemon & CLI**: Rust (`tokio`, `pipewire`, `libopus` FFI, `spake2`, `chacha20poly1305`, `mdns-sd`, `zbus`) - konsumsi RAM daemon terukur `~8.2-16.4 MB` RSS saat aktif.
+- **GUI Desktop**: Tauri v2 + HTML statis + Tailwind v4 Standalone CLI (`--minify`) + Alpine.js v3 vendor lokal (tema gelap OLED & terang matte, bahasa ID/EN).
+- **Android Sender**: Java murni (`javac -source 8 -target 8`, `aapt2`, `d8`, `apksigner`) + WebView + `crates/soundpipe-android-jni`.
+- **Artefak Rilis `v0.1.0`**: `SoundPipe_0.1.0_amd64.deb` (`6.7 MB`), `soundpipe-headless-linux-x86_64.tar.gz` (`3.3 MB`), `soundpipe-sender-android-arm64.apk` (`1.7 MB`) tersedia di [GitHub Releases](https://github.com/4ntiDandruff/soundpipe/releases/tag/v0.1.0).
 
-## Workspace Layout
+## Struktur Repositori
 
 ```text
 soundpipe/
   Cargo.toml
   crates/
-    soundpipe-proto/        # Wire packet format, AEAD, replay window, SPAKE2, IPC, atomic config
-    soundpipe-dsp/          # dBFS meter, lookahead brickwall limiter, jitter/drift buffer, mixer, PCM/Opus
-    soundpipe-daemon/       # soundpiped binary: PipeWire native streams, TCP/UDP, mDNS, Gain-Guard, IPC
-    soundpipe-ctl/          # Thin headless CLI client over $XDG_RUNTIME_DIR/soundpipe.sock
-    soundpipe-android-jni/  # Rust JNI sender engine + static ARM64 libopus bridge
+    soundpipe-proto/        # Format paket, AEAD, replay window, SPAKE2, IPC, config & backup atomik
+    soundpipe-dsp/          # Meter dBFS, brickwall limiter, jitter/drift buffer, mixer, PCM/Opus
+    soundpipe-daemon/       # Biner soundpiped: PipeWire native, TCP/UDP, mDNS, Gain-Guard, IPC
+    soundpipe-ctl/          # Klien CLI tipis lewat $XDG_RUNTIME_DIR/soundpipe.sock
+    soundpipe-android-jni/  # Mesin sender Rust JNI + bridge libopus ARM64 statis
   apps/
     desktop/
-      src-tauri/            # Tauri v2 shell, daemon auto-bootstrap, system tray
-      ui/                   # Borderless matte UI (Tailwind v4 + Alpine.js + EN/ID)
-    android-sender/         # Zero-Gradle Android Sender (Java FGS, WebView UI, build-apk.sh)
+      src-tauri/            # Shell Tauri v2, auto-bootstrap daemon, system tray
+      ui/                   # UI matte borderless (Tailwind v4 + Alpine.js + ID/EN)
+    android-sender/         # APK Android Zero-Gradle (Java FGS, WebView UI, build-apk.sh)
   packaging/
-    autostart/              # XDG tray autostart (soundpipe --minimized)
-    icons/                  # Solid matte SVG/PNG/ICO set
-    scripts/                # Headless server tarball builder
-    systemd/                # soundpiped.service user unit + 90-soundpipe.preset
-    wireplumber/            # 51-soundpipe-no-suspend.conf anti-pop rule
-  docs/                     # Working BRIEF, numbered ADRs, and operational RUNBOOK
+    autostart/              # Autostart tray XDG (soundpipe --minimized)
+    icons/                  # Set ikon solid matte SVG/PNG/ICO
+    scripts/                # Pembuat tarball server headless
+    systemd/                # Unit user soundpiped.service + 90-soundpipe.preset
+    wireplumber/            # Aturan anti-pop 51-soundpipe-no-suspend.conf
+  docs/                     # BRIEF proyek, ADR bernomor (0001-0007), dan RUNBOOK operasional
 ```
 
-## Build & Verify
+## Build & Verifikasi
 
-Install Linux build dependencies on Debian/Ubuntu:
+Pasang dependensi build Linux pada Debian/Ubuntu:
 
 ```bash
 sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libopus-dev libclang-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 ```
 
-Run tests, linter, UI checks, and build bundles:
+Jalankan tes, linter, cek UI, dan rakit paket:
 
 ```bash
 CARGO_INCREMENTAL=0 cargo test --workspace
@@ -76,28 +74,28 @@ CARGO_INCREMENTAL=0 ./packaging/scripts/build-headless.sh
 ./apps/android-sender/build-apk.sh
 ```
 
-## Quick Headless Smoke Test
+## Smoke Test Cepat (Headless)
 
 ```bash
-# Receiver host
+# Node Receiver
 systemctl --user is-active soundpiped.service
 soundpipe-ctl start-receiver
 soundpipe-ctl pair start
 
-# Sender host
+# Node Sender
 soundpipe-ctl pair --addr <RECEIVER_IP>:47100 --pin <6_DIGIT_PIN>
 soundpipe-ctl peers
 soundpipe-ctl connect <PEER_ID> --mode lan-pcm
 soundpipe-ctl status && soundpipe-ctl gain-guard && soundpipe-ctl test-tone
 ```
 
-## Documentation
+## Dokumentasi Kerja
 
-- [Project Brief](docs/BRIEF.md): Operational scope, hard limits, and manual verification criteria.
-- [Operational Runbook](docs/RUNBOOK.md): Incident redlines, deploy/rollback, health/data checks, and known limits.
-- [Architecture Decision Records](docs/adr/): Numbered technical decisions (`0001` through `0006`).
-- [Changelog](CHANGELOG.md): Release history and verified fixes.
+- [Brief Proyek](docs/BRIEF.md): Masalah, lingkup, batasan keras, dan kriteria uji manual.
+- [Runbook Operasional](docs/RUNBOOK.md): Pagar merah insiden, deploy, rollback cepat, cek sehat/data, dan batas sadar.
+- [Catatan Keputusan Arsitektur (ADR)](docs/adr/): Keputusan teknis bernomor `0001` sampai `0007`.
+- [Riwayat Rilis](CHANGELOG.md): Catatan perubahan terukur per versi.
 
-## License
+## Lisensi
 
-MIT License - Copyright (c) 2026 Hizam Nahari / Megapass Intra Solusindo. See `LICENSE` for full text and third-party attributions.
+Lisensi MIT - Copyright (c) 2026 Hizam Nahari / Megapass Intra Solusindo. Lihat `LICENSE` untuk teks lengkap dan atribusi pihak ketiga.

@@ -12,7 +12,7 @@ Dokumen kerja ringkas berbasis kode aktual, riwayat git, dan runtime mesin nyata
 - **Linux Daemon (`soundpiped`)**: Layanan `systemd --user` headless dengan stream native PipeWire (`soundpipe_out` sebagai `Audio/Sink` dan `soundpipe_rx` sebagai `Stream/Output/Audio`), TCP control (`47100`), UDP media (`47101`), dan mDNS `_soundpipe._tcp.`.
 - **Linux CLI (`soundpipe-ctl`)**: Kendali penuh via Unix socket `$XDG_RUNTIME_DIR/soundpipe.sock` (status, pairing, connect/disconnect, trim/mute, Gain-Guard, test-tone).
 - **Linux Desktop GUI (`soundpipe`)**: Shell Tauri v2 tipis + Tailwind v4 Standalone + Alpine.js vendor lokal (Hero-First, Dark OLED & Light, EN/ID, system tray, autostart `--minimized`, tab non-destruktif).
-- **Android Sender (`id.web.megapass.soundpipe`)**: APK Zero-Gradle (`arm64-v8a`), WebView UI lokal selaras desktop, Foreground Service Java (`Media` via `AudioPlaybackCapture` & `Mic` via `AudioRecord`), dan core Rust JNI + static `libopus.a`.
+- **Android Sender (`id.web.megapass.soundpipe`)**: APK Zero-Gradle (`arm64-v8a`, `1.7 MB`), WebView UI lokal selaras desktop, Foreground Service Java (`Media` via `AudioPlaybackCapture` & `Mic` via `AudioRecord`), dan core Rust JNI + static `libopus.a`.
 - **Keamanan, Ketahanan & DSP**: Pairing PIN 6 digit sekali pakai (SPAKE2 Ed25519), PSK 256-bit (`peers.json` & cadangan otomatis `peers.json.bak` izin `0600`), enkripsi UDP ChaCha20-Poly1305 AEAD, profil `LAN PCM` (5 ms) & `Tailscale Opus` (10 ms, In-Band FEC + PLC), auto-reconnect event-driven saat idle, mixer multi-sender dengan slew de-click 5 ms dan brickwall limiter `-0.5 dBFS`, serta Gain-Guard otomatis + WirePlumber anti-suspend.
 
 ## Bukan Lingkup (Out of Scope)
@@ -24,8 +24,12 @@ Dokumen kerja ringkas berbasis kode aktual, riwayat git, dan runtime mesin nyata
 ## Batasan Keras
 
 - Format audio baku `48000 Hz` stereo; paket `LAN PCM` maks `<= 1028 B` agar aman dalam MTU Tailscale `1280 B`.
-- Jejak memori daemon terukur `~8.7-16.4 MB` RSS (`MemoryLow=32M`, `OOMScoreAdjust=100`, `OOMPolicy=continue`).
+- Jejak memori daemon terukur `~8.2-16.4 MB` RSS (`MemoryLow=32M`, `OOMScoreAdjust=100`, `OOMPolicy=continue`).
 - Seluruh UI 100% borderless solid matte, target sentuh `>= 44x44 px`, nol CDN eksternal, dan bebas kebocoran OPSEC.
+
+## Asumsi Belum Terverifikasi
+
+- Ketahanan streaming Android Sender durasi panjang (>8 jam nonstop) di jaringan seluler WAN/4G berfluktuasi belum diuji lapangan (uji live terverifikasi pada LAN Wi-Fi dan mesh Tailscale lokal).
 
 ## Kriteria Hijau Manual Operator
 
