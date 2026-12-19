@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -30,6 +31,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity implements SoundPipeService.Callback {
+    private static final String TAG = "SoundPipe.Activity";
     private static final String DEVELOPER_URL = "https://megapass.web.id/teknisi/";
     private static final int REQ_PERMISSIONS = 1001;
     private static final int REQ_MEDIA_PROJECTION = 1002;
@@ -157,18 +159,23 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             JSONObject obj = new JSONObject();
             obj.put("theme", peerStore.getTheme());
             obj.put("lang", peerStore.getLang());
-            obj.put("source_mode", peerStore.getSourceMode());
-            obj.put("transport_mode", peerStore.getTransportMode());
+            SoundPipeService svc = SoundPipeService.getInstance();
+            boolean active = svc != null && SoundPipeService.isRunningStreaming();
+            obj.put("source_mode", active ? svc.getActiveSourceMode() : peerStore.getSourceMode());
+            obj.put(
+                    "transport_mode",
+                    active ? svc.getActiveTransportMode() : peerStore.getTransportMode());
             obj.put("lan_buffer_ms", peerStore.getLanBufferMs());
             obj.put("wan_buffer_ms", peerStore.getWanBufferMs());
             obj.put("wan_bitrate_kbps", peerStore.getWanBitrateKbps());
-            obj.put("selected_peer_id", peerStore.getSelectedPeerId());
+            obj.put(
+                    "selected_peer_id",
+                    active && !svc.getActivePeerId().isEmpty()
+                            ? svc.getActivePeerId()
+                            : peerStore.getSelectedPeerId());
             obj.put("peers", peerStore.loadPeers());
             obj.put("discovered", discoveryManager != null ? discoveryManager.snapshot() : new JSONArray());
             obj.put("battery_unrestricted", isBatteryUnrestricted());
-
-            SoundPipeService svc = SoundPipeService.getInstance();
-            boolean active = svc != null && SoundPipeService.isRunningStreaming();
             obj.put("streaming", active);
             obj.put("connected", active && svc.isConnected());
             return obj.toString();
@@ -344,10 +351,10 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
 
         @JavascriptInterface
         public void setSourceMode(String sourceMode) {
-            host.peerStore.setSourceMode(sourceMode);
             host.runOnUiThread(
                     () -> {
                         if (!SoundPipeService.isRunningStreaming()) {
+                            host.peerStore.setSourceMode(sourceMode);
                             host.pushStateToWebView();
                             return;
                         }
@@ -356,6 +363,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                             svc.setAction(SoundPipeService.ACTION_SWITCH_MIC);
                             host.startService(svc);
                         } else {
+                            // Do not persist "media" until MediaProjection consent succeeds
                             host.beginStartFlow(
                                     host.peerStore.getSelectedPeerId(),
                                     "media",
@@ -383,11 +391,22 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         @JavascriptInterface
         public void selectPeer(String peerId) {
             host.peerStore.setSelectedPeerId(peerId);
-            host.runOnUiThread(host::pushStateToWebView);
+            host.runOnUiThread(
+                    () -> {
+                        if (SoundPipeService.isRunningStreaming()) {
+                            Intent svc = new Intent(host, SoundPipeService.class);
+                            svc.setAction(SoundPipeService.ACTION_SWITCH_PEER);
+                            svc.putExtra(SoundPipeService.EXTRA_PEER_ID, peerId);
+                            host.startService(svc);
+                        } else {
+                            host.pushStateToWebView();
+                        }
+                    });
         }
 
         @JavascriptInterface
         public void pairReceiver(String hostPort, String pin) {
+            if (host.bgPool.isShutdown()) return;
             host.bgPool.execute(
                     () -> {
                         String deviceName = Build.MODEL != null ? Build.MODEL : "Android";
@@ -400,7 +419,8 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                                     host.peerStore.upsertPeer(peer);
                                 }
                             }
-                        } catch (Exception ignored) {
+                        } catch (Exception e) {
+                            Log.w(TAG, "Pair response parse warning", e);
                         }
                         host.evalJs(
                                 "window.__soundpipeOnPairResult && window.__soundpipeOnPairResult("
@@ -413,20 +433,35 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         @JavascriptInterface
         public void revokePeer(String peerId) {
             host.peerStore.removePeer(peerId);
-            host.runOnUiThread(host::pushStateToWebView);
+            host.runOnUiThread(
+                    () -> {
+                        SoundPipeService svcInst = SoundPipeService.getInstance();
+                        if (svcInst != null
+                                && SoundPipeService.isRunningStreaming()
+                                && peerId != null
+                                && peerId.equals(svcInst.getActivePeerId())) {
+                            Intent svc = new Intent(host, SoundPipeService.class);
+                            svc.setAction(SoundPipeService.ACTION_STOP);
+                            host.startService(svc);
+                        } else {
+                            host.pushStateToWebView();
+                        }
+                    });
         }
 
         @JavascriptInterface
         public void restorePeer(String peerJson) {
             try {
                 host.peerStore.upsertPeer(new JSONObject(peerJson));
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "Peer restore JSON warning", e);
             }
             host.runOnUiThread(host::pushStateToWebView);
         }
 
         @JavascriptInterface
         public void triggerTestTone() {
+            if (host.bgPool.isShutdown()) return;
             host.bgPool.execute(
                     () -> {
                         String raw;
@@ -494,7 +529,9 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                             try {
                                 host.startActivity(
                                         new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-                            } catch (Exception ignored) {
+                            } catch (Exception e2) {
+                                Log.w(TAG, "Battery settings fallback unavailable", e2);
+                                host.pushToast("bad", "Battery settings unavailable");
                             }
                         }
                     });

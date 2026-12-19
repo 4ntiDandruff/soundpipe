@@ -291,29 +291,28 @@ impl DaemonRuntime {
     }
 
     async fn start_receiver(&self, target_sink: Option<String>) -> IpcResponse {
-        self.stop_sender_inner().await;
-        self.stop_receiver_inner().await;
-
         let (cfg, effective_sink) = {
-            let mut guard = self.state.inner.write().await;
+            let guard = self.state.inner.read().await;
+            let mut next_cfg = guard.config.clone();
             if let Some(sink) = target_sink {
-                guard.config.output_sink = if sink.trim().is_empty() {
+                next_cfg.output_sink = if sink.trim().is_empty() {
                     None
                 } else {
                     Some(sink)
                 };
             }
-            guard.config.role = DaemonRole::Receiver;
-            guard.config.receiver_autostart = true;
-            (guard.config.clone(), guard.config.output_sink.clone())
+            let eff = next_cfg.output_sink.clone();
+            (next_cfg, eff)
         };
-        let _ = self.state.save_config().await;
 
         if let Some(ref sink) = effective_sink {
             if let Err(e) = validate_target_sink(sink) {
                 return err_resp("self_loop_blocked", &e.to_string());
             }
         }
+
+        self.stop_sender_inner().await;
+        self.stop_receiver_inner().await;
 
         let media_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), cfg.media_port);
         let media = match UdpMediaReceiver::bind(
@@ -364,8 +363,12 @@ impl DaemonRuntime {
 
         {
             let mut guard = self.state.inner.write().await;
+            guard.config.output_sink = effective_sink.clone();
+            guard.config.role = DaemonRole::Receiver;
+            guard.config.receiver_autostart = true;
             guard.receiver_running = true;
         }
+        let _ = self.state.save_config().await;
         *self.receiver.lock().await = Some(LiveReceiver {
             ctrl,
             media,
@@ -426,24 +429,13 @@ impl DaemonRuntime {
         mode_override: Option<TransportMode>,
         jitter_override: Option<u16>,
     ) -> IpcResponse {
-        self.stop_receiver_inner().await;
-        self.stop_sender_inner().await;
-
         let (peer, cfg) = {
-            let mut guard = self.state.inner.write().await;
+            let guard = self.state.inner.read().await;
             let Some(p) = guard.peers.iter().find(|p| p.peer_id == peer_id).cloned() else {
                 return err_resp("peer_not_found", "peer does not exist");
             };
-            guard.config.role = DaemonRole::Sender;
-            guard.config.receiver_autostart = false;
-            guard.connected_peer_id = Some(p.peer_id.clone());
-            for rec in &mut guard.peers {
-                rec.auto_connect = rec.peer_id == p.peer_id;
-            }
             (p, guard.config.clone())
         };
-        let _ = self.state.save_config().await;
-        let _ = self.state.save_peers().await;
 
         let mode = mode_override.unwrap_or(peer.preferred_mode);
         let jitter_ms = jitter_override.unwrap_or(match mode {
@@ -459,19 +451,35 @@ impl DaemonRuntime {
 
         let addr_raw = format!("{}:{}", peer.last_addr, peer.control_port);
         let Some(ctrl_addr) = resolve_host_port(&addr_raw, DEFAULT_CONTROL_PORT) else {
-            self.state.inner.write().await.connected_peer_id = None;
             return err_resp("invalid_addr", "invalid peer address");
         };
+
+        self.stop_receiver_inner().await;
+        self.stop_sender_inner().await;
 
         let (frame_tx, mut frame_rx) = mpsc::channel::<Vec<f32>>(32);
         let pw_handle =
             match PwSenderHandle::start(&peer.name, auto_default, frame_samples, frame_tx) {
                 Ok(h) => h,
                 Err(e) => {
-                    self.state.inner.write().await.connected_peer_id = None;
                     return err_resp("pipewire_failed", &e.to_string());
                 }
             };
+
+        {
+            let mut guard = self.state.inner.write().await;
+            guard.config.role = DaemonRole::Sender;
+            guard.config.receiver_autostart = false;
+            guard.connected_peer_id = Some(peer.peer_id.clone());
+            for rec in &mut guard.peers {
+                rec.auto_connect = rec.peer_id == peer.peer_id;
+                if rec.peer_id == peer.peer_id {
+                    rec.preferred_mode = mode;
+                }
+            }
+        }
+        let _ = self.state.save_config().await;
+        let _ = self.state.save_peers().await;
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let test_overlay = Arc::new(StdMutex::new(VecDeque::<Vec<f32>>::new()));
@@ -649,7 +657,10 @@ impl DaemonRuntime {
         }
         let mut guard = self.state.inner.write().await;
         guard.connected_peer_id = None;
-        guard.sender_telemetry.connected = false;
+        guard.sender_telemetry = TelemetryTick {
+            role: DaemonRole::Sender,
+            ..TelemetryTick::default()
+        };
     }
 
 
@@ -1005,12 +1016,28 @@ fn resolve_host_port(raw: &str, default_port: u16) -> Option<SocketAddr> {
     if let Ok(addr) = trimmed.parse::<SocketAddr>() {
         return Some(addr);
     }
-    let with_port = if trimmed.contains(':') {
+    let with_port = if trimmed.starts_with('[') {
+        if trimmed.contains("]:") {
+            trimmed.to_string()
+        } else {
+            format!("{trimmed}:{default_port}")
+        }
+    } else if trimmed.matches(':').count() == 1 {
         trimmed.to_string()
+    } else if trimmed.matches(':').count() > 1 {
+        format!("[{trimmed}]:{default_port}")
     } else {
         format!("{trimmed}:{default_port}")
     };
-    with_port.to_socket_addrs().ok()?.next()
+    if let Ok(addr) = with_port.parse::<SocketAddr>() {
+        return Some(addr);
+    }
+    let addrs: Vec<SocketAddr> = with_port.to_socket_addrs().ok()?.collect();
+    addrs
+        .iter()
+        .copied()
+        .find(SocketAddr::is_ipv4)
+        .or_else(|| addrs.first().copied())
 }
 
 fn err_resp(code: &str, message: &str) -> IpcResponse {

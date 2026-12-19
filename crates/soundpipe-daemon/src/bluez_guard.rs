@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -105,23 +106,28 @@ pub async fn set_avrcp_volume_max(mac: &str) -> Result<bool, AudioError> {
 }
 
 pub async fn set_sink_unity_and_avrcp(sink_node_name: &str) -> Result<(), AudioError> {
-    let dump = run_pw_dump()?;
-    let resolved = inspect_receiver_graph(&dump, sink_node_name, None).resolved_sink;
-    let target = if resolved.is_empty() {
-        sink_node_name.to_string()
-    } else {
-        resolved
-    };
-
-    if let Some(id) = find_node_id_by_name(&dump, &target) {
-        let id_str = id.to_string();
-        let _ = Command::new("wpctl")
-            .args(["set-mute", &id_str, "0"])
-            .status();
-        let _ = Command::new("wpctl")
-            .args(["set-volume", &id_str, "1.0"])
-            .status();
-    }
+    let sink_owned = sink_node_name.to_string();
+    let target = tokio::task::spawn_blocking(move || -> Result<String, AudioError> {
+        let dump = run_pw_dump()?;
+        let resolved = inspect_receiver_graph(&dump, &sink_owned, None).resolved_sink;
+        let target = if resolved.is_empty() {
+            sink_owned
+        } else {
+            resolved
+        };
+        if let Some(id) = find_node_id_by_name(&dump, &target) {
+            let id_str = id.to_string();
+            let _ = Command::new("wpctl")
+                .args(["set-mute", &id_str, "0"])
+                .status();
+            let _ = Command::new("wpctl")
+                .args(["set-volume", &id_str, "1.0"])
+                .status();
+        }
+        Ok(target)
+    })
+    .await
+    .map_err(|e| AudioError::PipeWire(format!("spawn_blocking failed: {e}")))??;
 
     if let Some(mac) = extract_bt_mac_from_sink(&target) {
         let _ = set_avrcp_volume_max(&mac).await;
@@ -187,6 +193,7 @@ pub fn spawn_bluez_reconnect_guard(
             return;
         };
 
+        let mut last_enforced: Option<Instant> = None;
         loop {
             let msg = tokio::select! {
                 biased;
@@ -218,7 +225,10 @@ pub fn spawn_bluez_reconnect_guard(
                     guard.config.output_sink.clone(),
                 )
             };
-            if should_guard {
+            if should_guard
+                && last_enforced.is_none_or(|t| t.elapsed() >= Duration::from_millis(1500))
+            {
+                last_enforced = Some(Instant::now());
                 let target = sink_opt.unwrap_or_default();
                 let _ = set_sink_unity_and_avrcp(&target).await;
             }

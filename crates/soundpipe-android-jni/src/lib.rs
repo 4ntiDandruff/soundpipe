@@ -1,6 +1,10 @@
+
 pub mod engine;
 
+use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use jni::objects::{JClass, JShortArray, JString};
 use jni::sys::{jint, jlong, jstring};
@@ -12,6 +16,44 @@ use crate::engine::{
     pair_with_receiver_sync, parse_transport_mode, play_standalone_test_tone_sync,
     AndroidTelemetry, SenderEngine,
 };
+
+static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
+static SESSIONS: OnceLock<RwLock<HashMap<u64, Arc<SenderEngine>>>> = OnceLock::new();
+
+fn session_registry() -> &'static RwLock<HashMap<u64, Arc<SenderEngine>>> {
+    SESSIONS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+pub fn register_session(engine: SenderEngine) -> u64 {
+    let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed).max(1);
+    if let Ok(mut map) = session_registry().write() {
+        map.insert(id, Arc::new(engine));
+    }
+    id
+}
+
+pub fn lookup_session(handle: u64) -> Option<Arc<SenderEngine>> {
+    if handle == 0 {
+        return None;
+    }
+    session_registry()
+        .read()
+        .ok()
+        .and_then(|map| map.get(&handle).cloned())
+}
+
+pub fn remove_and_stop_session(handle: u64) {
+    if handle == 0 {
+        return;
+    }
+    let removed = session_registry()
+        .write()
+        .ok()
+        .and_then(|mut map| map.remove(&handle));
+    if let Some(engine) = removed {
+        engine.stop();
+    }
+}
 
 #[derive(Serialize)]
 struct PairResponse {
@@ -96,7 +138,7 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStartSe
     }));
 
     match res {
-        Ok(Ok(engine)) => Box::into_raw(Box::new(engine)) as jlong,
+        Ok(Ok(engine)) => register_session(engine) as jlong,
         _ => 0,
     }
 }
@@ -107,14 +149,11 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStopSes
     _class: JClass,
     handle: jlong,
 ) {
-    if handle == 0 {
+    if handle <= 0 {
         return;
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: handle was allocated by Box::into_raw in nativeStartSession and is owned by caller until stop.
-        let mut boxed = unsafe { Box::from_raw(handle as *mut SenderEngine) };
-        boxed.stop();
-        drop(boxed);
+        remove_and_stop_session(handle as u64);
     }));
 }
 
@@ -127,17 +166,18 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativePushPcm
     count: jint,
     channels: jint,
 ) -> jint {
-    if handle == 0 || count <= 0 {
+    if handle <= 0 || count <= 0 {
         return 0;
     }
     let res = catch_unwind(AssertUnwindSafe(|| {
+        let Some(engine) = lookup_session(handle as u64) else {
+            return 0;
+        };
         let len = count as usize;
         let mut buf = vec![0i16; len];
         if env.get_short_array_region(&samples, 0, &mut buf).is_err() {
             return 0;
         }
-        // SAFETY: handle points to a live SenderEngine while SoundPipeService holds the session lock.
-        let engine = unsafe { &*(handle as *const SenderEngine) };
         engine.push_pcm16(&buf, channels.max(1) as usize) as jint
     }));
     res.unwrap_or(0)
@@ -149,15 +189,16 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeTrigger
     _class: JClass,
     handle: jlong,
 ) -> jstring {
-    let payload = if handle == 0 {
+    let payload = if handle <= 0 {
         ActionResponse {
             ok: false,
             error: Some("No active session".to_string()),
         }
     } else {
         let res = catch_unwind(AssertUnwindSafe(|| {
-            // SAFETY: handle points to a live SenderEngine owned by SoundPipeService.
-            let engine = unsafe { &*(handle as *const SenderEngine) };
+            let Some(engine) = lookup_session(handle as u64) else {
+                return Err("Session already closed".to_string());
+            };
             engine.trigger_test_tone()
         }));
         match res {
@@ -223,16 +264,43 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeGetTele
     _class: JClass,
     handle: jlong,
 ) -> jstring {
-    let telem = if handle == 0 {
+    let telem = if handle <= 0 {
         AndroidTelemetry::default()
     } else {
         catch_unwind(AssertUnwindSafe(|| {
-            // SAFETY: handle points to a live SenderEngine owned by SoundPipeService.
-            let engine = unsafe { &*(handle as *const SenderEngine) };
-            engine.telemetry()
+            lookup_session(handle as u64)
+                .map(|engine| engine.telemetry())
+                .unwrap_or_default()
         }))
         .unwrap_or_default()
     };
     let json = serde_json::to_string(&telem).unwrap_or_else(|_| "{}".to_string());
     to_jstring(&env, &json)
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+    use soundpipe_proto::ipc::TransportMode;
+
+    #[test]
+    fn test_session_registry_double_stop_and_stale_lookup_safe() {
+        let peer = PeerRecord {
+            peer_id: "test-peer".into(),
+            name: "test".into(),
+            last_addr: "127.0.0.1".into(),
+            control_port: 1,
+            peer_psk_hex: "00".repeat(32),
+            preferred_mode: TransportMode::LanPcm,
+            trim_pct: 100,
+            auto_connect: false,
+        };
+        let eng = SenderEngine::start(peer, TransportMode::LanPcm, 15, 160).expect("start");
+        let handle = register_session(eng);
+        assert!(lookup_session(handle).is_some());
+        remove_and_stop_session(handle);
+        // Second stop & stale lookup must be safe no-ops
+        remove_and_stop_session(handle);
+        assert!(lookup_session(handle).is_none());
+    }
 }

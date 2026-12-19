@@ -42,3 +42,19 @@ async fn test_cli_status_json_output() {
 
     srv.shutdown();
 }
+
+#[test]
+fn test_cli_rejects_trim_over_100_and_invalid_start_receiver_flags() {
+    let bin = env!("CARGO_BIN_EXE_soundpipe-ctl");
+    let out1 = std::process::Command::new(bin)
+        .args(["trim", "1", "150"])
+        .output()
+        .expect("run trim 150");
+    assert_eq!(out1.status.code(), Some(2));
+
+    let out2 = std::process::Command::new(bin)
+        .args(["start-receiver", "--sink"])
+        .output()
+        .expect("run start-receiver --sink");
+    assert_eq!(out2.status.code(), Some(2));
+}

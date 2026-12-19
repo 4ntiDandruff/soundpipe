@@ -453,28 +453,39 @@ function soundpipeApp() {
         } else if (resp && resp.type === "error") {
           this.showNotice(resp.message);
         }
+      } catch (err) {
+        this.showNotice(String(err));
       } finally {
         this.busy = false;
       }
     },
 
     async playTestTone() {
-      const resp = await this.invokeIpc({ cmd: "play_test_tone" });
-      if (resp && resp.type === "ok") {
-        this.testPlaying = true;
-        if (this.testTimer) clearTimeout(this.testTimer);
-        this.testTimer = setTimeout(() => {
-          this.testPlaying = false;
-        }, 1900);
-        this.showNotice(this.t("test_tone_playing"));
-      } else if (resp && resp.type === "error") {
-        this.showNotice(resp.message);
+      try {
+        const resp = await this.invokeIpc({ cmd: "play_test_tone" });
+        if (resp && resp.type === "ok") {
+          this.testPlaying = true;
+          if (this.testTimer) clearTimeout(this.testTimer);
+          this.testTimer = setTimeout(() => {
+            this.testPlaying = false;
+          }, 1900);
+          this.showNotice(this.t("test_tone_playing"));
+        } else if (resp && resp.type === "error") {
+          this.showNotice(resp.message);
+        }
+      } catch (err) {
+        this.showNotice(String(err));
       }
     },
 
     async disconnect() {
-      await this.invokeIpc({ cmd: "disconnect" });
-      await this.refreshState();
+      try {
+        await this.invokeIpc({ cmd: "disconnect" });
+      } catch (err) {
+        this.showNotice(String(err));
+      } finally {
+        await this.refreshState();
+      }
     },
 
     async toggleReceiver() {
@@ -494,6 +505,8 @@ function soundpipeApp() {
             this.showNotice(resp.message);
           }
         }
+      } catch (err) {
+        this.showNotice(String(err));
       } finally {
         this.busy = false;
       }
@@ -551,6 +564,8 @@ function soundpipeApp() {
         } else if (resp && resp.type === "error") {
           this.pairError = resp.message;
         }
+      } catch (err) {
+        this.pairError = String(err);
       } finally {
         this.busy = false;
       }
@@ -646,6 +661,8 @@ function soundpipeApp() {
           if (resp && resp.message) this.showNotice(resp.message);
         }
         await this.refreshState();
+      } catch (err) {
+        this.showNotice(String(err));
       } finally {
         this.busy = false;
       }

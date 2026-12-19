@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
+import android.util.Log;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.util.LinkedHashMap;
@@ -14,6 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class DiscoveryManager {
+    private static final String TAG = "SoundPipe.Discovery";
     private static final String SERVICE_TYPE = "_soundpipe._tcp.";
 
     public interface Listener {
@@ -50,14 +52,16 @@ public final class DiscoveryManager {
                 multicastLock = wifiManager.createMulticastLock("soundpipe-mdns");
                 multicastLock.setReferenceCounted(false);
                 multicastLock.acquire();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "Discovery operation warning", e);
             }
         }
 
         discoveryListener = new ServiceDiscoveryListener(this);
         try {
             nsdManager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "Discovery start failed", e);
             running = false;
         }
     }
@@ -68,14 +72,16 @@ public final class DiscoveryManager {
         if (nsdManager != null && discoveryListener != null) {
             try {
                 nsdManager.stopServiceDiscovery(discoveryListener);
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "Discovery operation warning", e);
             }
         }
         discoveryListener = null;
         if (multicastLock != null && multicastLock.isHeld()) {
             try {
                 multicastLock.release();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "Discovery operation warning", e);
             }
         }
         multicastLock = null;
@@ -106,7 +112,8 @@ public final class DiscoveryManager {
         }
         try {
             nsdManager.resolveService(next, new ServiceResolveListener(this));
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "Service resolve dispatch failed", e);
             resolving.set(false);
         }
     }
@@ -127,7 +134,8 @@ public final class DiscoveryManager {
                     }
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "Resolved service parse warning", e);
         } finally {
             resolving.set(false);
             drainResolveQueue();

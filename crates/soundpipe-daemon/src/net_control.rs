@@ -246,13 +246,32 @@ async fn handle_pair_server(
         return Err(DaemonError::Pairing("invalid PIN".into()));
     }
 
-    // Consume single-use PIN and clear rate limiter on verified match
-    {
+    // Atomically verify & consume single-use PIN so concurrent clients cannot reuse it
+    let consumed = {
         let mut guard = state.inner.write().await;
-        let _ = guard
-            .rate_limiter
-            .check_and_record(peer_ip, Instant::now(), true);
-        guard.pairing = None;
+        let now = Instant::now();
+        let still_valid = guard
+            .pairing
+            .as_ref()
+            .is_some_and(|p| p.pin == pin && p.expires_at > now);
+        if still_valid {
+            let _ = guard.rate_limiter.check_and_record(peer_ip, now, true);
+            guard.pairing = None;
+            true
+        } else {
+            false
+        }
+    };
+    if !consumed {
+        let _ = write_frame(
+            stream,
+            &ControlMsg::Error {
+                code: "pairing_inactive".into(),
+                message: "pairing PIN was already used or expired".into(),
+            },
+        )
+        .await;
+        return Err(DaemonError::Pairing("pairing PIN already consumed".into()));
     }
 
     let peer_id = generate_peer_id();
@@ -500,7 +519,7 @@ async fn handle_auth_and_session(
         mixer.set_trim(sender_id, f32::from(peer.trim_pct.min(100)) / 100.0);
     }
 
-    write_frame(
+    let ready_res = write_frame(
         stream,
         &ControlMsg::StreamReady {
             sender_id,
@@ -508,7 +527,18 @@ async fn handle_auth_and_session(
             udp_port: media_port,
         },
     )
-    .await?;
+    .await;
+
+    if ready_res.is_err() {
+        state.sessions.write().await.remove(&(sender_id, session_epoch));
+        state
+            .mixer
+            .lock()
+            .expect("mixer lock poisoned")
+            .remove_sender(sender_id);
+        state.inner.write().await.active_senders.remove(&sender_id);
+        return ready_res.map_err(DaemonError::from);
+    }
 
     // Keepalive loop: tears down session cleanly on EOF, timeout, peer revocation, or server stop
     let mut ticker = tokio::time::interval(keepalive.ping_interval);

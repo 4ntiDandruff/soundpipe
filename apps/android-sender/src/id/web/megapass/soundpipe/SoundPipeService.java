@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.util.Log;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -24,11 +25,14 @@ import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 public final class SoundPipeService extends Service {
+    private static final String TAG = "SoundPipe.Service";
+
     public static final String ACTION_START = "id.web.megapass.soundpipe.ACTION_START";
     public static final String ACTION_STOP = "id.web.megapass.soundpipe.ACTION_STOP";
     public static final String ACTION_SWITCH_MIC = "id.web.megapass.soundpipe.ACTION_SWITCH_MIC";
     public static final String ACTION_SWITCH_TRANSPORT =
             "id.web.megapass.soundpipe.ACTION_SWITCH_TRANSPORT";
+    public static final String ACTION_SWITCH_PEER = "id.web.megapass.soundpipe.ACTION_SWITCH_PEER";
 
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_SOURCE_MODE = "source_mode";
@@ -82,6 +86,18 @@ public final class SoundPipeService extends Service {
         return s != null && s.streaming;
     }
 
+    public String getActivePeerId() {
+        return activePeerId;
+    }
+
+    public String getActiveSourceMode() {
+        return activeSourceMode;
+    }
+
+    public String getActiveTransportMode() {
+        return activeTransportMode;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -116,6 +132,11 @@ public final class SoundPipeService extends Service {
             switchTransportWhileStreaming(nextMode);
             return START_STICKY;
         }
+        if (ACTION_SWITCH_PEER.equals(action)) {
+            String nextPeerId = intent.getStringExtra(EXTRA_PEER_ID);
+            switchPeerWhileStreaming(nextPeerId);
+            return START_STICKY;
+        }
         if (ACTION_START.equals(action)) {
             handleStart(intent);
             return START_STICKY;
@@ -148,7 +169,8 @@ public final class SoundPipeService extends Service {
         try {
             startForeground(NOTIF_ID, buildNotification(peerName, sourceMode), fgsType);
         } catch (Exception e) {
-            notifyError("Foreground service start denied: " + e.getMessage());
+            Log.e(TAG, "Foreground service start denied", e);
+            notifyError("Audio service permission denied");
             stopEverythingAndSelf();
             return;
         }
@@ -166,10 +188,12 @@ public final class SoundPipeService extends Service {
                     NativeBridge.nativeStartSession(
                             peer.toString(), transportMode, jitterMs, bitrateKbps);
             if (handle == 0) {
-                notifyError("Failed to start native audio session");
+                Log.e(TAG, "Native sender session returned handle 0");
                 releaseLocks();
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
+                notifyError("Failed to start audio stream session");
+                notifyStateChanged();
                 return;
             }
             this.nativeHandle = handle;
@@ -214,14 +238,18 @@ public final class SoundPipeService extends Service {
                             });
                 }
             } catch (Exception e) {
+                Log.e(TAG, "Audio capture startup failed", e);
                 stopCaptureAndSessionLocked(true);
                 releaseLocks();
-                notifyError("Audio capture failed: " + e.getMessage());
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
+                notifyError("Unable to start audio capture");
+                notifyStateChanged();
                 return;
             }
 
+            peerStore.setSourceMode(sourceMode);
+            peerStore.setTransportMode(transportMode);
             this.streaming = true;
             startTelemetryLoop();
         }
@@ -245,8 +273,10 @@ public final class SoundPipeService extends Service {
                             mainHandler.post(this::stopEverythingAndSelf);
                         });
                 activeSourceMode = "mic";
+                peerStore.setSourceMode("mic");
             } catch (Exception e) {
-                notifyError("Mic switch failed: " + e.getMessage());
+                Log.e(TAG, "Switch to microphone failed", e);
+                notifyError("Unable to switch to microphone");
                 stopEverythingAndSelf();
                 return;
             }
@@ -261,11 +291,6 @@ public final class SoundPipeService extends Service {
             JSONObject peer = peerStore.findPeer(activePeerId);
             if (peer == null) return;
 
-            long oldHandle = nativeHandle;
-            nativeHandle = 0;
-            if (oldHandle != 0) {
-                NativeBridge.nativeStopSession(oldHandle);
-            }
             int jitterMs =
                     "wan_opus".equals(nextMode)
                             ? peerStore.getWanBufferMs()
@@ -278,8 +303,53 @@ public final class SoundPipeService extends Service {
                 stopEverythingAndSelf();
                 return;
             }
+            long oldHandle = nativeHandle;
             nativeHandle = nextHandle;
             activeTransportMode = nextMode;
+            peerStore.setTransportMode(nextMode);
+            if (oldHandle != 0) {
+                NativeBridge.nativeStopSession(oldHandle);
+            }
+        }
+        notifyStateChanged();
+    }
+
+    private void switchPeerWhileStreaming(String nextPeerId) {
+        if (nextPeerId == null || nextPeerId.isEmpty()) return;
+        synchronized (lock) {
+            if (!streaming || nextPeerId.equals(activePeerId)) return;
+            JSONObject peer = peerStore.findPeer(nextPeerId);
+            if (peer == null) return;
+
+            int jitterMs =
+                    "wan_opus".equals(activeTransportMode)
+                            ? peerStore.getWanBufferMs()
+                            : peerStore.getLanBufferMs();
+            long nextHandle =
+                    NativeBridge.nativeStartSession(
+                            peer.toString(),
+                            activeTransportMode,
+                            jitterMs,
+                            peerStore.getWanBitrateKbps());
+            if (nextHandle == 0) {
+                notifyError("Failed to switch receiver");
+                return;
+            }
+            long oldHandle = nativeHandle;
+            nativeHandle = nextHandle;
+            activePeerId = peer.optString("peer_id", "");
+            activePeerName = peer.optString("name", "Receiver");
+            if (oldHandle != 0) {
+                NativeBridge.nativeStopSession(oldHandle);
+            }
+            try {
+                NotificationManager nm = getSystemService(NotificationManager.class);
+                if (nm != null) {
+                    nm.notify(NOTIF_ID, buildNotification(activePeerName, activeSourceMode));
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Notification update warning", e);
+            }
         }
         notifyStateChanged();
     }
@@ -310,7 +380,8 @@ public final class SoundPipeService extends Service {
     public boolean isConnected() {
         try {
             return new JSONObject(latestTelemetryJson()).optBoolean("connected", false);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "Telemetry parse warning", e);
             return false;
         }
     }
@@ -361,12 +432,14 @@ public final class SoundPipeService extends Service {
             if (projectionCallback != null) {
                 try {
                     proj.unregisterCallback(projectionCallback);
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "MediaProjection callback unregister warning", e);
                 }
             }
             try {
                 proj.stop();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "MediaProjection stop warning", e);
             }
         }
         projectionCallback = null;
@@ -379,7 +452,8 @@ public final class SoundPipeService extends Service {
         }
         try {
             stopForeground(STOP_FOREGROUND_REMOVE);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "stopForeground warning", e);
         }
         stopSelf();
         notifyStateChanged();
@@ -409,14 +483,16 @@ public final class SoundPipeService extends Service {
         if (wakeLock != null && wakeLock.isHeld()) {
             try {
                 wakeLock.release();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "WakeLock release warning", e);
             }
         }
         wakeLock = null;
         if (wifiLock != null && wifiLock.isHeld()) {
             try {
                 wifiLock.release();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "WifiLock release warning", e);
             }
         }
         wifiLock = null;

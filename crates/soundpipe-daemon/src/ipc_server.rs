@@ -215,10 +215,8 @@ async fn handle_ipc_client(
                 code: "line_too_large".into(),
                 message: "IPC request exceeds 64 KiB limit".into(),
             };
-            if write_json_line(&mut wr, &err).await.is_err() {
-                break;
-            }
-            continue;
+            let _ = write_json_line(&mut wr, &err).await;
+            break;
         }
 
         let trimmed = line.trim();

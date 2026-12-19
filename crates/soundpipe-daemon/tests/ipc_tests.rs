@@ -224,3 +224,62 @@ async fn test_disconnect_clears_peer_auto_connect() {
     let g = state.inner.read().await;
     assert!(!g.peers[0].auto_connect, "explicit Disconnect must clear auto_connect");
 }
+
+#[tokio::test]
+async fn test_connect_unknown_peer_and_self_loop_receiver_preserve_state() {
+    let dir = std::env::temp_dir().join(format!("sp-audit-ipc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let state = soundpipe_daemon::state::DaemonState::new(dir.clone()).unwrap();
+    let runtime = soundpipe_daemon::runtime::DaemonRuntime::new(state.clone());
+
+    // Self-loop sink must fail BEFORE poisoning config.toml
+    let resp = runtime
+        .handle_request(soundpipe_proto::ipc::IpcRequest::StartReceiver {
+            target_sink: Some("soundpipe_out".into()),
+        })
+        .await;
+    assert!(matches!(resp, soundpipe_proto::ipc::IpcResponse::Error { ref code, .. } if code == "self_loop_blocked"));
+    {
+        let g = state.inner.read().await;
+        assert_ne!(g.config.output_sink.as_deref(), Some("soundpipe_out"));
+        assert!(!g.config.receiver_autostart);
+    }
+
+    // Unknown peer must fail without changing role or mutating config
+    let resp2 = runtime
+        .handle_request(soundpipe_proto::ipc::IpcRequest::Connect {
+            peer_id: "does-not-exist".into(),
+            mode: None,
+            jitter_ms: None,
+        })
+        .await;
+    assert!(matches!(resp2, soundpipe_proto::ipc::IpcResponse::Error { ref code, .. } if code == "peer_not_found"));
+
+    // Oversized IPC line must return line_too_large and close connection cleanly (no spurious invalid_json)
+    let sock = dir.join("audit.sock");
+    let (sd_tx, _) = tokio::sync::watch::channel(false);
+    let ipc = soundpipe_daemon::ipc_server::IpcServerHandle::bind(sock.clone(), runtime.clone(), sd_tx)
+        .await
+        .unwrap();
+    let mut stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+    let huge = format!("{}\n", "A".repeat(70_000));
+    tokio::io::AsyncWriteExt::write_all(&mut stream, huge.as_bytes())
+        .await
+        .unwrap();
+    let mut reader = tokio::io::BufReader::new(stream);
+    let mut line1 = String::new();
+    tokio::io::AsyncBufReadExt::read_line(&mut reader, &mut line1)
+        .await
+        .unwrap();
+    assert!(line1.contains("line_too_large"), "got: {line1}");
+    let mut line2 = String::new();
+    let n2 = tokio::io::AsyncBufReadExt::read_line(&mut reader, &mut line2)
+        .await
+        .unwrap();
+    assert_eq!(n2, 0, "server must close connection after oversized frame, got: {line2}");
+
+    ipc.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

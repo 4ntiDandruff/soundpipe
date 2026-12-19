@@ -2,6 +2,8 @@ package id.web.megapass.soundpipe;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -10,8 +12,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class PeerStore {
+    private static final String TAG = "SoundPipe.PeerStore";
     private static final String PREFS_NAME = "soundpipe_prefs";
     private static final String PEERS_FILE = "peers.json";
+    private static final int MAX_PEERS_BYTES = 1024 * 1024;
 
     private final File peersFile;
     private final SharedPreferences prefs;
@@ -26,33 +30,49 @@ public final class PeerStore {
         if (!peersFile.exists()) {
             return new JSONArray();
         }
-        try (FileInputStream in = new FileInputStream(peersFile)) {
-            byte[] data = new byte[(int) Math.min(peersFile.length(), 1024 * 1024)];
-            int read = in.read(data);
-            if (read <= 0) {
+        try (FileInputStream in = new FileInputStream(peersFile);
+                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > MAX_PEERS_BYTES) {
+                    Log.w(TAG, "peers.json exceeds maximum size limit");
+                    return new JSONArray();
+                }
+                out.write(buf, 0, n);
+            }
+            if (total == 0) {
                 return new JSONArray();
             }
-            return new JSONArray(new String(data, 0, read, StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
+            return new JSONArray(new String(out.toByteArray(), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to load peers.json", e);
             return new JSONArray();
         }
     }
 
     public synchronized void savePeers(JSONArray peers) {
         File tmp = new File(peersFile.getParentFile(), PEERS_FILE + ".tmp");
+        byte[] bytes = peers.toString().getBytes(StandardCharsets.UTF_8);
         try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(peers.toString().getBytes(StandardCharsets.UTF_8));
+            out.write(bytes);
             out.getFD().sync();
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to write peers.json.tmp", e);
             return;
         }
         if (!tmp.renameTo(peersFile)) {
-            // Fallback direct overwrite if rename fails across storage boundaries
             try (FileOutputStream out = new FileOutputStream(peersFile)) {
-                out.write(peers.toString().getBytes(StandardCharsets.UTF_8));
-            } catch (Exception ignored) {
+                out.write(bytes);
+                out.getFD().sync();
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to fallback-write peers.json", e);
             }
-            tmp.delete();
+            if (!tmp.delete()) {
+                Log.w(TAG, "Failed to clean up peers.json.tmp");
+            }
         }
     }
 
@@ -90,7 +110,10 @@ public final class PeerStore {
         }
         savePeers(next);
         if (peerId.equals(getSelectedPeerId())) {
-            String first = next.length() > 0 ? next.optJSONObject(0).optString("peer_id", "") : "";
+            String first =
+                    next.length() > 0 && next.optJSONObject(0) != null
+                            ? next.optJSONObject(0).optString("peer_id", "")
+                            : "";
             setSelectedPeerId(first);
         }
     }
@@ -99,7 +122,7 @@ public final class PeerStore {
         JSONArray peers = loadPeers();
         for (int i = 0; i < peers.length(); i++) {
             JSONObject item = peers.optJSONObject(i);
-            if (item != null && peerId.equals(item.optString("peer_id", ""))) {
+            if (item != null && peerId != null && peerId.equals(item.optString("peer_id", ""))) {
                 return item;
             }
         }

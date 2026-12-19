@@ -1,6 +1,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use soundpipe_proto::config::default_socket_path;
 use soundpipe_proto::ipc::{DaemonRole, IpcRequest, IpcResponse, TransportMode};
@@ -34,6 +35,8 @@ fn usage() {
 fn send_request(socket: &PathBuf, req: &IpcRequest) -> Result<IpcResponse, String> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|e| format!("cannot connect to {}: {e}", socket.display()))?;
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
     line.push('\n');
     stream
@@ -142,9 +145,13 @@ fn build_request(args: &[String]) -> Result<IpcRequest, String> {
             let mut sink = None;
             let mut idx = 1;
             while idx < args.len() {
-                if args[idx] == "--sink" {
-                    idx += 1;
-                    sink = args.get(idx).cloned();
+                match args[idx].as_str() {
+                    "--sink" => {
+                        idx += 1;
+                        let val = args.get(idx).cloned().ok_or("missing value for --sink")?;
+                        sink = Some(val);
+                    }
+                    other => return Err(format!("unknown start-receiver flag: {other}")),
                 }
                 idx += 1;
             }
@@ -224,6 +231,7 @@ fn build_request(args: &[String]) -> Result<IpcRequest, String> {
             let trim_pct = args
                 .get(2)
                 .and_then(|s| s.parse::<u8>().ok())
+                .filter(|&v| v <= 100)
                 .ok_or("usage: trim <sender-id> <0..100>")?;
             Ok(IpcRequest::SetSenderTrim {
                 sender_id,

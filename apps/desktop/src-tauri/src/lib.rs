@@ -11,7 +11,7 @@ use std::time::Duration;
 use soundpipe_proto::config::default_socket_path;
 use soundpipe_proto::ipc::{IpcRequest, IpcResponse};
 use tauri::{Manager, WindowEvent};
-use tokio::io::AsyncBufReadExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 
@@ -93,6 +93,7 @@ fn gui_wakeup_socket_path() -> PathBuf {
 
 fn try_focus_existing_gui(sock: &PathBuf) -> bool {
     if let Ok(mut stream) = StdUnixStream::connect(sock) {
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
         let _ = stream.write_all(b"show\n");
         let _ = stream.flush();
         return true;
@@ -142,9 +143,15 @@ pub fn run() {
                 if let Ok(listener) = UnixListener::bind(&wake_sock) {
                     let _ = fs::set_permissions(&wake_sock, fs::Permissions::from_mode(0o600));
                     while let Ok((stream, _)) = listener.accept().await {
-                        let mut br = tokio::io::BufReader::new(stream);
+                        let mut br = tokio::io::BufReader::new(stream).take(64);
                         let mut line = String::new();
-                        if br.read_line(&mut line).await.unwrap_or(0) > 0 {
+                        if tokio::time::timeout(Duration::from_secs(1), br.read_line(&mut line))
+                            .await
+                            .ok()
+                            .and_then(Result::ok)
+                            .unwrap_or(0)
+                            > 0
+                        {
                             if let Some(win) = wake_handle.get_webview_window("main") {
                                 let _ = win.show();
                                 let _ = win.unminimize();

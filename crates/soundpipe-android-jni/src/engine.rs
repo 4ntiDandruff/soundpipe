@@ -569,7 +569,7 @@ impl UdpPusher {
 }
 
 pub struct SenderEngine {
-    runtime: Option<Runtime>,
+    runtime: Mutex<Option<Runtime>>,
     frame_samples: usize,
     accumulator: Mutex<FrameAccumulator>,
     frame_tx: mpsc::Sender<Vec<f32>>,
@@ -762,7 +762,7 @@ impl SenderEngine {
         });
 
         Ok(Self {
-            runtime: Some(runtime),
+            runtime: Mutex::new(Some(runtime)),
             frame_samples,
             accumulator: Mutex::new(FrameAccumulator::new(frame_samples)),
             frame_tx,
@@ -809,13 +809,15 @@ impl SenderEngine {
             .unwrap_or_default()
     }
 
-    pub fn stop(&mut self) {
+    pub fn stop(&self) {
         let _ = self.cancel_tx.send(true);
         if let Ok(mut acc) = self.accumulator.lock() {
             acc.clear();
         }
-        if let Some(rt) = self.runtime.take() {
-            rt.shutdown_timeout(Duration::from_millis(500));
+        if let Ok(mut guard) = self.runtime.lock() {
+            if let Some(rt) = guard.take() {
+                rt.shutdown_timeout(Duration::from_millis(500));
+            }
         }
     }
 }

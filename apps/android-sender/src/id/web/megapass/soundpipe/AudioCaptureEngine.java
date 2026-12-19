@@ -7,9 +7,11 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.media.projection.MediaProjection;
 import android.os.Process;
+import android.util.Log;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class AudioCaptureEngine {
+    private static final String TAG = "SoundPipe.AudioCap";
     public static final int SAMPLE_RATE = 48000;
 
     public interface FrameConsumer {
@@ -132,11 +134,13 @@ public final class AudioCaptureEngine {
                 if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                     rec.stop();
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "AudioRecord cleanup warning", e);
             }
             try {
                 rec.release();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "AudioRecord cleanup warning", e);
             }
         }
         Thread t = this.captureThread;

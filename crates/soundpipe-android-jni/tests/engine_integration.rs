@@ -63,7 +63,7 @@ fn test_android_pair_stream_and_standalone_test_tone_against_real_receiver() {
     assert_eq!(peer.name, "bench-receiver");
 
     // 2. Start live LAN PCM session and push mono mic PCM16 audio
-    let mut engine = SenderEngine::start(peer.clone(), TransportMode::LanPcm, 15, 160)
+    let engine = SenderEngine::start(peer.clone(), TransportMode::LanPcm, 15, 160)
         .expect("SenderEngine start");
 
     let mut connected = false;

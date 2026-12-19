@@ -396,3 +396,51 @@ async fn test_udp_sender_refuses_seq_wraparound_nonce_reuse() {
     let err = udp.send_pcm_frame(&gen_sine(1000.0, 0.2, 1)).await.unwrap_err();
     assert!(matches!(err, DaemonError::Auth(_)), "expected rekey Auth error, got {err:?}");
 }
+
+#[tokio::test]
+async fn test_concurrent_pairing_enforces_single_use_pin_and_hides_test_tone_sender() {
+    let dir = std::env::temp_dir().join(format!("sp-audit-net-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let state = soundpipe_daemon::state::DaemonState::new(dir.clone()).unwrap();
+    let ctrl = soundpipe_daemon::net_control::ReceiverControlServer::bind(
+        std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+        47101,
+        state.clone(),
+        soundpipe_daemon::net_control::KeepaliveConfig::default(),
+    )
+    .await
+    .unwrap();
+
+    let pin = state
+        .start_pairing(std::time::Duration::from_secs(60))
+        .await
+        .pin
+        .unwrap();
+    let addr = ctrl.local_addr();
+
+    let (r1, r2) = tokio::join!(
+        soundpipe_daemon::net_control::SenderControlClient::pair(addr, &pin, "dev-1"),
+        soundpipe_daemon::net_control::SenderControlClient::pair(addr, &pin, "dev-2"),
+    );
+    let successes = usize::from(r1.is_ok()) + usize::from(r2.is_ok());
+    assert_eq!(successes, 1, "single-use PIN must admit exactly one concurrent client");
+
+    // Verify local Receiver TEST_ID (u32::MAX) never leaks into TelemetryTick.senders
+    {
+        let mut m = state.mixer.lock().unwrap();
+        m.upsert_sender(u32::MAX, 15);
+        let mut out = vec![0.0f32; 480];
+        m.mix_block(&mut out);
+    }
+    state.inner.write().await.receiver_running = true;
+    let tick = state.build_telemetry().await;
+    assert!(
+        tick.senders.iter().all(|s| s.sender_id != u32::MAX),
+        "local test tone ID must not appear in connected senders"
+    );
+
+    ctrl.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -121,35 +121,61 @@ impl JitterBuffer {
         self.trim_overflow();
     }
 
-    fn drain_ready(&mut self) {
-        let Some(mut expected) = self.next_seq else {
-            return;
-        };
-        while let Some(mut frames) = self.reorder.remove(&expected) {
-            if self.need_fade_in {
-                let fade_len = ((self.sample_rate as usize * 25) / 10_000).min(frames.len());
-                for (i, sample) in frames.iter_mut().take(fade_len).enumerate() {
-                    let gain = (i + 1) as f32 / (fade_len.max(1) as f32);
-                    sample.0 *= gain;
-                    sample.1 *= gain;
+    fn nearest_future_seq(&self, expected: u32) -> Option<(u32, u32)> {
+        self.reorder
+            .keys()
+            .copied()
+            .filter_map(|k| {
+                let dist = k.wrapping_sub(expected);
+                if dist <= 0x8000_0000 {
+                    Some((dist, k))
+                } else {
+                    None
                 }
-                self.need_fade_in = false;
-            }
-            if let Some(&last) = frames.last() {
-                self.last_pushed_sample = last;
-            }
-            self.pcm.extend(frames);
-            expected = expected.wrapping_add(1);
-        }
-        self.next_seq = Some(expected);
+            })
+            .min_by_key(|&(dist, _)| dist)
+    }
 
-        // If future packets are already buffered >= 3 ahead, conceal missing gap immediately
-        if let Some(&first_future) = self.reorder.keys().next() {
-            let gap = first_future.wrapping_sub(expected);
-            if gap > 0 && gap < 32 && self.reorder.len() >= 2 {
-                self.conceal_one_missing();
-                self.drain_ready();
+    fn drain_ready(&mut self) {
+        loop {
+            let Some(mut expected) = self.next_seq else {
+                return;
+            };
+            while let Some(mut frames) = self.reorder.remove(&expected) {
+                if self.need_fade_in {
+                    let fade_len = ((self.sample_rate as usize * 25) / 10_000).min(frames.len());
+                    for (i, sample) in frames.iter_mut().take(fade_len).enumerate() {
+                        let gain = (i + 1) as f32 / (fade_len.max(1) as f32);
+                        sample.0 *= gain;
+                        sample.1 *= gain;
+                    }
+                    self.need_fade_in = false;
+                }
+                if let Some(&last) = frames.last() {
+                    self.last_pushed_sample = last;
+                }
+                self.pcm.extend(frames);
+                expected = expected.wrapping_add(1);
             }
+            self.next_seq = Some(expected);
+
+            // Drop any stale keys left behind expected after resync
+            self.reorder
+                .retain(|&k, _| k.wrapping_sub(expected) <= 0x8000_0000);
+
+            let Some((gap, first_future)) = self.nearest_future_seq(expected) else {
+                break;
+            };
+            if gap > 0 && self.reorder.len() >= 2 {
+                if gap >= 32 {
+                    // Burst loss: skip directly to earliest buffered future packet with one smooth fade-out
+                    self.lost_packets = self.lost_packets.saturating_add(u64::from(gap - 1));
+                    self.next_seq = Some(first_future.wrapping_sub(1));
+                }
+                self.conceal_one_missing();
+                continue;
+            }
+            break;
         }
     }
 

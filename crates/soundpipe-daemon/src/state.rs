@@ -248,6 +248,9 @@ impl DaemonState {
         let mut total_lost = 0u64;
 
         for s in &mix.senders {
+            if s.sender_id == u32::MAX {
+                continue;
+            }
             let meta = guard.active_senders.get(&s.sender_id);
             let (peer_id, name, mode) = match meta {
                 Some(m) => (m.peer_id.clone(), m.name.clone(), m.mode),

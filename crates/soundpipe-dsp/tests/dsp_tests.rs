@@ -325,3 +325,29 @@ fn test_mixer_mute_unmute_declick_ramp_has_no_step_pop() {
         "expected muted fade-out to reach near zero after limiter lookahead, got {prev}"
     );
 }
+
+#[test]
+fn test_jitter_buffer_recovers_from_large_packet_gap_without_jamming() {
+    let mut jb = soundpipe_dsp::jitter::JitterBuffer::new(48_000, 15, 120);
+    let tone = vec![0.4f32; 480];
+    for seq in 0..5u32 {
+        jb.push(seq, &tone);
+    }
+    let mut out = vec![0.0f32; 480];
+    jb.pop_resampled(&mut out);
+
+    // Simulate a 60-packet Wi-Fi dropout burst, then resume normal sequence
+    for seq in 65..72u32 {
+        jb.push(seq, &tone);
+    }
+    let mut max_after = 0.0f32;
+    for _ in 0..8 {
+        jb.pop_resampled(&mut out);
+        for &s in &out {
+            max_after = max_after.max(s.abs());
+        }
+    }
+    let stats = jb.stats();
+    assert!(stats.lost_packets >= 55, "must count skipped burst loss: {:?}", stats);
+    assert!(max_after > 0.25, "must resume audible playback promptly after burst gap, max={max_after}");
+}

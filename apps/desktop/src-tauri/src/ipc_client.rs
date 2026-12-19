@@ -99,8 +99,13 @@ impl IpcClient {
             serde_json::to_string(req).map_err(|e| format!("serialize IPC request: {e}"))?;
         payload.push('\n');
 
+        let call_timeout = match req {
+            IpcRequest::PairWithServer { .. } => Duration::from_secs(15),
+            _ => Duration::from_secs(6),
+        };
         let mut guard = self.conn.lock().await;
         for attempt in 0..2 {
+            let reused = guard.is_some();
             if guard.is_none() {
                 let stream = UnixStream::connect(&self.socket_path).await.map_err(|e| {
                     format!("connect to '{}': {e}", self.socket_path.display())
@@ -114,12 +119,12 @@ impl IpcClient {
 
             let res = {
                 let conn = guard.as_mut().expect("connection initialized");
-                send_and_recv(conn, payload.as_bytes()).await
+                send_and_recv(conn, payload.as_bytes(), call_timeout).await
             };
 
             match res {
                 Ok(resp) => return Ok(resp),
-                Err(_) if attempt == 0 => {
+                Err(e) if attempt == 0 && reused && !e.contains("timed out") => {
                     *guard = None;
                     continue;
                 }
@@ -133,7 +138,11 @@ impl IpcClient {
     }
 }
 
-async fn send_and_recv(conn: &mut IpcConn, bytes: &[u8]) -> Result<IpcResponse, String> {
+async fn send_and_recv(
+    conn: &mut IpcConn,
+    bytes: &[u8],
+    timeout_dur: Duration,
+) -> Result<IpcResponse, String> {
     let io_future = async {
         conn.writer
             .write_all(bytes)
@@ -156,9 +165,9 @@ async fn send_and_recv(conn: &mut IpcConn, bytes: &[u8]) -> Result<IpcResponse, 
         serde_json::from_str(&line).map_err(|e| format!("invalid IPC response: {e}"))
     };
 
-    tokio::time::timeout(Duration::from_secs(6), io_future)
+    tokio::time::timeout(timeout_dur, io_future)
         .await
-        .map_err(|_| "IPC call timed out after 6s".to_string())?
+        .map_err(|_| format!("IPC call timed out after {}s", timeout_dur.as_secs()))?
 }
 
 pub fn spawn_telemetry_bridge(
