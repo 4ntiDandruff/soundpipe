@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.view.KeyEvent;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
@@ -104,6 +105,22 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
     }
 
     @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        SoundPipeService svc = SoundPipeService.getInstance();
+        if (svc != null && SoundPipeService.isRunningStreaming()) {
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                svc.adjustVolumeByStep(7);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                svc.adjustVolumeByStep(-7);
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (webView != null) {
@@ -169,7 +186,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             obj.put("wan_buffer_ms", peerStore.getWanBufferMs());
             obj.put("wan_bitrate_kbps", peerStore.getWanBitrateKbps());
             obj.put("volume_pct", active ? svc.getActiveVolumePct() : peerStore.getVolumePct());
-            obj.put("follow_phone_volume", peerStore.getFollowPhoneVolume());
+            obj.put("auto_mute_phone", peerStore.getAutoMutePhone());
             obj.put(
                     "selected_peer_id",
                     active && !svc.getActivePeerId().isEmpty()
@@ -511,13 +528,13 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         }
 
         @JavascriptInterface
-        public void setFollowPhoneVolume(boolean follow) {
-            host.peerStore.setFollowPhoneVolume(follow);
+        public void setAutoMutePhone(boolean enabled) {
+            host.peerStore.setAutoMutePhone(enabled);
             host.runOnUiThread(
                     () -> {
                         SoundPipeService svc = SoundPipeService.getInstance();
                         if (svc != null && SoundPipeService.isRunningStreaming()) {
-                            svc.syncGainForCurrentMode();
+                            svc.syncAutoMutePhoneSetting();
                         } else {
                             host.pushStateToWebView();
                         }

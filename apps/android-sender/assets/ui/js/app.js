@@ -24,7 +24,7 @@ window.soundpipeApp = function soundpipeApp() {
     wanBufferMs: 40,
     wanBitrateKbps: 160,
     volumePct: 100,
-    followPhoneVolume: true,
+    autoMutePhone: true,
     selectedPeerId: "",
     streaming: false,
     connected: false,
@@ -126,7 +126,7 @@ window.soundpipeApp = function soundpipeApp() {
       if (typeof st.wan_buffer_ms === "number") this.wanBufferMs = st.wan_buffer_ms;
       if (typeof st.wan_bitrate_kbps === "number") this.wanBitrateKbps = st.wan_bitrate_kbps;
       if (typeof st.volume_pct === "number") this.volumePct = st.volume_pct;
-      if (typeof st.follow_phone_volume === "boolean") this.followPhoneVolume = st.follow_phone_volume;
+      if (typeof st.auto_mute_phone === "boolean") this.autoMutePhone = st.auto_mute_phone;
       if (Array.isArray(st.peers)) this.peers = st.peers;
       if (Array.isArray(st.discovered)) this.discovered = st.discovered;
       this.streaming = !!st.streaming;
@@ -228,10 +228,10 @@ window.soundpipeApp = function soundpipeApp() {
       if (b && b.setVolumePct) b.setVolumePct(clamped);
     },
 
-    toggleFollowPhoneVolume() {
-      this.followPhoneVolume = !this.followPhoneVolume;
+    toggleAutoMutePhone() {
+      this.autoMutePhone = !this.autoMutePhone;
       const b = bridge();
-      if (b && b.setFollowPhoneVolume) b.setFollowPhoneVolume(this.followPhoneVolume);
+      if (b && b.setAutoMutePhone) b.setAutoMutePhone(this.autoMutePhone);
     },
 
     setTransportMode(mode) {

@@ -175,12 +175,12 @@ public final class PeerStore {
         prefs.edit().putInt("volume_pct", Math.max(0, Math.min(100, pct))).apply();
     }
 
-    public boolean getFollowPhoneVolume() {
-        return prefs.getBoolean("follow_phone_volume", true);
+    public boolean getAutoMutePhone() {
+        return prefs.getBoolean("auto_mute_phone", true);
     }
 
-    public void setFollowPhoneVolume(boolean follow) {
-        prefs.edit().putBoolean("follow_phone_volume", follow).apply();
+    public void setAutoMutePhone(boolean enabled) {
+        prefs.edit().putBoolean("auto_mute_phone", enabled).apply();
     }
 
     public int getWanBufferMs() {

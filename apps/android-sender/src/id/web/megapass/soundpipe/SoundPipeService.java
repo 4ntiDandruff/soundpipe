@@ -6,13 +6,14 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
+import android.media.VolumeProvider;
 import android.media.projection.MediaProjection;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.media.projection.MediaProjectionManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -70,8 +71,10 @@ public final class SoundPipeService extends Service {
     private WifiManager.WifiLock wifiLock;
     private MediaProjection mediaProjection;
     private MediaProjection.Callback projectionCallback;
-    private VolumeChangeReceiver volumeReceiver;
-    private boolean volumeReceiverRegistered = false;
+    private MediaSession mediaSession;
+    private RemoteVolumeProvider remoteVolumeProvider;
+    private int savedPhoneMediaVolume = -1;
+    private boolean phoneSpeakerMutedByUs = false;
 
     private volatile long nativeHandle = 0;
     private volatile boolean streaming = false;
@@ -116,20 +119,6 @@ public final class SoundPipeService extends Service {
         return v * v * v;
     }
 
-    public int readPhoneMediaVolumePct() {
-        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        if (am == null) {
-            return peerStore != null ? peerStore.getVolumePct() : 100;
-        }
-        if (am.isStreamMute(AudioManager.STREAM_MUSIC)) {
-            return 0;
-        }
-        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-        if (max <= 0) return 100;
-        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-        return Math.max(0, Math.min(100, Math.round((cur * 100.0f) / max)));
-    }
-
     public void applyVolumePct(int pct, boolean persist) {
         int clamped = Math.max(0, Math.min(100, pct));
         this.activeVolumePct = clamped;
@@ -140,17 +129,99 @@ public final class SoundPipeService extends Service {
         if (h != 0) {
             NativeBridge.nativeSetGain(h, cubicGainFromPct(clamped));
         }
+        RemoteVolumeProvider vp = this.remoteVolumeProvider;
+        if (vp != null) {
+            try {
+                vp.setCurrentVolume(clamped);
+            } catch (Exception e) {
+                Log.w(TAG, "RemoteVolumeProvider update warning", e);
+            }
+        }
         notifyStateChanged();
     }
 
-    public void syncGainForCurrentMode() {
-        int pct =
-                ("media".equals(activeSourceMode)
-                                && peerStore != null
-                                && peerStore.getFollowPhoneVolume())
-                        ? readPhoneMediaVolumePct()
-                        : (peerStore != null ? peerStore.getVolumePct() : activeVolumePct);
-        applyVolumePct(pct, false);
+    public void adjustVolumeByStep(int delta) {
+        applyVolumePct(this.activeVolumePct + delta, true);
+    }
+
+    public void syncAutoMutePhoneSetting() {
+        synchronized (lock) {
+            if (!streaming) return;
+            if ("media".equals(activeSourceMode) && peerStore != null && peerStore.getAutoMutePhone()) {
+                mutePhoneSpeakerForMediaLocked();
+            } else {
+                restorePhoneSpeakerLocked();
+            }
+        }
+        notifyStateChanged();
+    }
+
+    private void mutePhoneSpeakerForMediaLocked() {
+        if (peerStore == null || !peerStore.getAutoMutePhone()) return;
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        try {
+            if (!phoneSpeakerMutedByUs) {
+                savedPhoneMediaVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                phoneSpeakerMutedByUs = true;
+            }
+            // Set STREAM_MUSIC index to 0 (silences phone speaker while AudioPlaybackCapture
+            // continues receiving full-scale pre-volume PCM).
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+        } catch (Exception e) {
+            Log.w(TAG, "Auto-mute phone speaker warning", e);
+        }
+    }
+
+    private void restorePhoneSpeakerLocked() {
+        if (!phoneSpeakerMutedByUs) return;
+        phoneSpeakerMutedByUs = false;
+        int prevVol = savedPhoneMediaVolume;
+        savedPhoneMediaVolume = -1;
+        if (prevVol < 0) return;
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        try {
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int target = Math.max(0, Math.min(max, prevVol));
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+        } catch (Exception e) {
+            Log.w(TAG, "Restore phone speaker volume warning", e);
+        }
+    }
+
+    private void startRemoteMediaSessionLocked() {
+        stopRemoteMediaSessionLocked();
+        try {
+            MediaSession session = new MediaSession(this, "SoundPipeCast");
+            RemoteVolumeProvider vp = new RemoteVolumeProvider(this, activeVolumePct);
+            session.setPlaybackToRemote(vp);
+            PlaybackState state =
+                    new PlaybackState.Builder()
+                            .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_STOP)
+                            .build();
+            session.setPlaybackState(state);
+            session.setActive(true);
+            this.remoteVolumeProvider = vp;
+            this.mediaSession = session;
+        } catch (Exception e) {
+            Log.w(TAG, "MediaSession remote volume setup warning", e);
+        }
+    }
+
+    private void stopRemoteMediaSessionLocked() {
+        MediaSession session = this.mediaSession;
+        this.mediaSession = null;
+        this.remoteVolumeProvider = null;
+        if (session != null) {
+            try {
+                session.setActive(false);
+                session.release();
+            } catch (Exception e) {
+                Log.w(TAG, "MediaSession release warning", e);
+            }
+        }
     }
 
     @Override
@@ -161,36 +232,6 @@ public final class SoundPipeService extends Service {
         activeVolumePct = peerStore.getVolumePct();
         scheduler = Executors.newSingleThreadScheduledExecutor();
         ensureChannel();
-        registerVolumeReceiver();
-    }
-
-    private void registerVolumeReceiver() {
-        if (volumeReceiverRegistered) return;
-        volumeReceiver = new VolumeChangeReceiver(this);
-        IntentFilter filter = new IntentFilter();
-        filter.addAction("android.media.VOLUME_CHANGED_ACTION");
-        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED);
-            } else {
-                registerReceiver(volumeReceiver, filter);
-            }
-            volumeReceiverRegistered = true;
-        } catch (Exception e) {
-            Log.w(TAG, "Volume receiver register warning", e);
-        }
-    }
-
-    private void unregisterVolumeReceiver() {
-        if (!volumeReceiverRegistered || volumeReceiver == null) return;
-        try {
-            unregisterReceiver(volumeReceiver);
-        } catch (Exception e) {
-            Log.w(TAG, "Volume receiver unregister warning", e);
-        }
-        volumeReceiverRegistered = false;
-        volumeReceiver = null;
     }
 
     @Override
@@ -292,12 +333,15 @@ public final class SoundPipeService extends Service {
             this.activePeerName = peerName;
             this.activeSourceMode = sourceMode;
             this.activeTransportMode = transportMode;
-            int initPct =
-                    ("media".equals(sourceMode) && peerStore.getFollowPhoneVolume())
-                            ? readPhoneMediaVolumePct()
-                            : peerStore.getVolumePct();
+            int initPct = peerStore.getVolumePct();
             this.activeVolumePct = initPct;
             NativeBridge.nativeSetGain(handle, cubicGainFromPct(initPct));
+            startRemoteMediaSessionLocked();
+            if ("media".equals(sourceMode)) {
+                mutePhoneSpeakerForMediaLocked();
+            } else {
+                restorePhoneSpeakerLocked();
+            }
 
             try {
                 if ("mic".equals(sourceMode)) {
@@ -370,6 +414,7 @@ public final class SoundPipeService extends Service {
                             mainHandler.post(this::stopEverythingAndSelf);
                         });
                 activeSourceMode = "mic";
+                restorePhoneSpeakerLocked();
                 peerStore.setSourceMode("mic");
             } catch (Exception e) {
                 Log.e(TAG, "Switch to microphone failed", e);
@@ -515,6 +560,8 @@ public final class SoundPipeService extends Service {
         captureEngine.stop();
         if (releaseProjection) {
             releaseProjectionLocked();
+            restorePhoneSpeakerLocked();
+            stopRemoteMediaSessionLocked();
         }
         long h = this.nativeHandle;
         this.nativeHandle = 0;
@@ -648,7 +695,6 @@ public final class SoundPipeService extends Service {
 
     @Override
     public void onDestroy() {
-        unregisterVolumeReceiver();
         synchronized (lock) {
             stopCaptureAndSessionLocked(true);
             releaseLocks();
@@ -662,20 +708,24 @@ public final class SoundPipeService extends Service {
         super.onDestroy();
     }
 
-    private static final class VolumeChangeReceiver extends BroadcastReceiver {
+    private static final class RemoteVolumeProvider extends VolumeProvider {
         private final SoundPipeService service;
 
-        VolumeChangeReceiver(SoundPipeService service) {
+        RemoteVolumeProvider(SoundPipeService service, int initialPct) {
+            super(VOLUME_CONTROL_ABSOLUTE, 100, Math.max(0, Math.min(100, initialPct)));
             this.service = service;
         }
 
         @Override
-        public void onReceive(Context context, Intent intent) {
-            if (service.streaming
-                    && "media".equals(service.activeSourceMode)
-                    && service.peerStore != null
-                    && service.peerStore.getFollowPhoneVolume()) {
-                service.applyVolumePct(service.readPhoneMediaVolumePct(), false);
+        public void onSetVolumeTo(int volume) {
+            service.applyVolumePct(volume, true);
+        }
+
+        @Override
+        public void onAdjustVolume(int direction) {
+            int delta = direction > 0 ? 7 : (direction < 0 ? -7 : 0);
+            if (delta != 0) {
+                service.adjustVolumeByStep(delta);
             }
         }
     }

@@ -325,14 +325,14 @@
       <!-- Sliders -->
       <div class="p-3.5 rounded-[16px] bg-elevate space-y-2">
         <div class="text-xs font-semibold uppercase tracking-wider text-fg3" x-text="t('preferences')"></div>
-        <button type="button" role="switch" :aria-checked="followPhoneVolume"
-                @click="toggleFollowPhoneVolume()"
+        <button type="button" role="switch" :aria-checked="autoMutePhone"
+                @click="toggleAutoMutePhone()"
                 class="w-full min-h-11 py-1.5 flex items-center justify-between gap-3 text-left">
-          <span class="text-xs text-fg2" x-text="t('follow_phone_volume')"></span>
+          <span class="text-xs text-fg2" x-text="t('auto_mute_phone')"></span>
           <span class="w-11 h-6 rounded-full relative transition-colors shrink-0"
-                :class="followPhoneVolume ? 'bg-ctaBg' : 'bg-tile'">
+                :class="autoMutePhone ? 'bg-ctaBg' : 'bg-tile'">
             <span class="w-4 h-4 rounded-full absolute top-1 transition-transform"
-                  :class="followPhoneVolume ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
+                  :class="autoMutePhone ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
           </span>
         </button>
         <div>
