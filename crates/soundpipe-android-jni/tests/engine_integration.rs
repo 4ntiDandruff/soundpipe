@@ -117,6 +117,32 @@ fn test_android_pair_stream_and_standalone_test_tone_against_real_receiver() {
         "receiver mixer must receive audible audio, max={max_rx}"
     );
 
+    // Drain any remaining full-scale frames buffered in receiver jitter buffer first
+    for _ in 0..25 {
+        state.mixer.lock().expect("mixer").mix_block(&mut out);
+    }
+
+    // Verify dynamic volume scaling: drop gain to 0.125 (-18 dB) and confirm received peak drops
+    engine.set_gain(0.125);
+    engine.push_pcm16(&mono, 1);
+    std::thread::sleep(Duration::from_millis(160));
+    // Skip first 10ms ramp block, then measure steady-state attenuated peak
+    for _ in 0..6 {
+        state.mixer.lock().expect("mixer").mix_block(&mut out);
+    }
+    let mut attenuated_max = 0.0f32;
+    for _ in 0..10 {
+        state.mixer.lock().expect("mixer").mix_block(&mut out);
+        for &s in &out {
+            attenuated_max = attenuated_max.max(s.abs());
+        }
+    }
+    assert!(
+        attenuated_max < max_rx * 0.35,
+        "dynamic gain 0.125 must attenuate received peak: full={max_rx}, attenuated={attenuated_max}"
+    );
+    engine.set_gain(1.0);
+
     // Trigger live test tone while streaming
     engine.trigger_test_tone().expect("live test tone");
     std::thread::sleep(Duration::from_millis(120));

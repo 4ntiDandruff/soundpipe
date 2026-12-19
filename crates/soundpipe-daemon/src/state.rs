@@ -55,6 +55,7 @@ pub struct DaemonStateInner {
     pub receiver_running: bool,
     pub active_alerts: Vec<GainGuardAlert>,
     pub active_bt_codec: Option<String>,
+    pub output_volume_pct: u8,
     pub sender_telemetry: TelemetryTick,
 }
 
@@ -87,6 +88,7 @@ impl DaemonState {
             receiver_running: false,
             active_alerts: Vec::new(),
             active_bt_codec: None,
+            output_volume_pct: 100,
             sender_telemetry: TelemetryTick::default(),
         };
 
@@ -317,6 +319,7 @@ impl DaemonState {
             jitter_ms: max_jitter,
             packet_loss_pct: overall_loss_pct,
             active_bt_codec: guard.active_bt_codec.clone(),
+            output_volume_pct: guard.output_volume_pct,
             senders,
             alerts: guard.active_alerts.clone(),
         }

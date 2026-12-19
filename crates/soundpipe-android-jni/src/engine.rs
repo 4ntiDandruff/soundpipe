@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -54,6 +55,7 @@ pub struct SenderEngine {
     test_overlay: Arc<Mutex<VecDeque<Vec<f32>>>>,
     test_notify: Arc<Notify>,
     telemetry: Arc<Mutex<AndroidTelemetry>>,
+    target_gain_bits: Arc<AtomicU32>,
     cancel_tx: watch::Sender<bool>,
 }
 
@@ -81,14 +83,18 @@ impl SenderEngine {
             latency_ms: f32::from(jitter_ms),
             ..AndroidTelemetry::default()
         }));
+        let target_gain_bits = Arc::new(AtomicU32::new(1.0f32.to_bits()));
 
         let overlay_bg = Arc::clone(&test_overlay);
         let notify_bg = Arc::clone(&test_notify);
         let telem_bg = Arc::clone(&telemetry);
+        let gain_bg = Arc::clone(&target_gain_bits);
 
         runtime.spawn(async move {
             let mut backoff = Duration::from_secs(1);
             let mut meter = LevelMeter::new();
+            let mut current_gain = 1.0f32;
+            let max_gain_step = 1.0f32 / ((SAMPLE_RATE as f32 * 0.005).max(1.0));
             let mut total_sent = 0u64;
             let frame_dur = Duration::from_millis(if frame_samples <= 240 { 5 } else { 10 });
 
@@ -170,6 +176,7 @@ impl SenderEngine {
                                     sess.shutdown();
                                     return;
                                 };
+                                apply_slewed_gain(&mut chunk, &gain_bg, &mut current_gain, max_gain_step);
                                 if let Ok(mut q) = overlay_bg.lock() {
                                     if let Some(tone) = q.pop_front() {
                                         for (dst, &src) in chunk.iter_mut().zip(tone.iter()) {
@@ -206,10 +213,11 @@ impl SenderEngine {
                                 None
                             }
                             chunk_opt = frame_rx.recv() => {
-                                let Some(chunk) = chunk_opt else {
+                                let Some(mut chunk) = chunk_opt else {
                                     sess.shutdown();
                                     return;
                                 };
+                                apply_slewed_gain(&mut chunk, &gain_bg, &mut current_gain, max_gain_step);
                                 Some(chunk)
                             }
                         }
@@ -261,8 +269,19 @@ impl SenderEngine {
             test_overlay,
             test_notify,
             telemetry,
+            target_gain_bits,
             cancel_tx,
         })
+    }
+
+    pub fn set_gain(&self, linear_gain: f32) {
+        let clamped = if linear_gain.is_finite() {
+            linear_gain.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.target_gain_bits
+            .store(clamped.to_bits(), Ordering::Relaxed);
     }
 
     pub fn push_pcm16(&self, samples: &[i16], channels: usize) -> usize {
@@ -357,4 +376,27 @@ pub fn play_standalone_test_tone_sync(
         sess.shutdown();
         Ok(())
     })
+}
+
+fn apply_slewed_gain(
+    chunk: &mut [f32],
+    target_bits: &AtomicU32,
+    current_gain: &mut f32,
+    max_step: f32,
+) {
+    let target = f32::from_bits(target_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+    if (target - 1.0).abs() < 1e-6 && (*current_gain - 1.0).abs() < 1e-6 {
+        return;
+    }
+    for frame in chunk.as_chunks_mut::<2>().0 {
+        let delta = target - *current_gain;
+        if delta.abs() <= max_step {
+            *current_gain = target;
+        } else {
+            *current_gain += delta.signum() * max_step;
+        }
+        let g = *current_gain;
+        frame[0] *= g;
+        frame[1] *= g;
+    }
 }

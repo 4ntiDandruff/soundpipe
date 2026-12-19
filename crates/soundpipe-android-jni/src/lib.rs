@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use jni::objects::{JClass, JShortArray, JString};
-use jni::sys::{jint, jlong, jstring};
+use jni::sys::{jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use serde::Serialize;
 use soundpipe_proto::config::PeerRecord;
@@ -156,6 +156,23 @@ pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeStopSes
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         remove_and_stop_session(handle as u64);
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_id_web_megapass_soundpipe_NativeBridge_nativeSetGain(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    gain: jfloat,
+) {
+    if handle <= 0 {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(engine) = lookup_session(handle as u64) {
+            engine.set_gain(gain);
+        }
     }));
 }
 

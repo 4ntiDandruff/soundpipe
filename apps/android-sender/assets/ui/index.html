@@ -161,6 +161,13 @@
                   x-text="t('mode_wan')"></button>
         </div>
 
+        <div class="px-3.5 py-2 rounded-[12px] bg-elevate flex items-center gap-3 min-h-11">
+          <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('volume_label')"></span>
+          <input type="range" min="0" max="100" step="1" class="sp-slider flex-1"
+                 :value="volumePct" @input="setVolume($event.target.value)">
+          <span class="text-xs font-mono tabular-nums text-fg w-9 text-right" x-text="volumePct + '%'"></span>
+        </div>
+
         <button type="button" @click="runTestSound()" :disabled="testing"
                 class="sp-btn w-full min-h-11 px-4 rounded-[12px] bg-elevate text-fg text-[13px] font-semibold flex items-center justify-center gap-2">
           <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
@@ -318,9 +325,19 @@
       <!-- Sliders -->
       <div class="p-3.5 rounded-[16px] bg-elevate space-y-2">
         <div class="text-xs font-semibold uppercase tracking-wider text-fg3" x-text="t('preferences')"></div>
+        <button type="button" role="switch" :aria-checked="followPhoneVolume"
+                @click="toggleFollowPhoneVolume()"
+                class="w-full min-h-11 py-1.5 flex items-center justify-between gap-3 text-left">
+          <span class="text-xs text-fg2" x-text="t('follow_phone_volume')"></span>
+          <span class="w-11 h-6 rounded-full relative transition-colors shrink-0"
+                :class="followPhoneVolume ? 'bg-ctaBg' : 'bg-tile'">
+            <span class="w-4 h-4 rounded-full absolute top-1 transition-transform"
+                  :class="followPhoneVolume ? 'bg-ctaInk translate-x-6' : 'bg-fg3 translate-x-1'"></span>
+          </span>
+        </button>
         <div>
           <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('lan_buffer')"></span><span class="font-mono text-fg" x-text="lanBufferMs + ' ms'"></span></div>
-          <input type="range" min="10" max="40" step="5" class="sp-slider" x-model.number="lanBufferMs" @change="syncPrefs()">
+          <input type="range" min="15" max="45" step="5" class="sp-slider" x-model.number="lanBufferMs" @change="syncPrefs()">
         </div>
         <div>
           <div class="flex justify-between text-xs"><span class="text-fg2" x-text="t('wan_buffer')"></span><span class="font-mono text-fg" x-text="wanBufferMs + ' ms'"></span></div>

@@ -284,6 +284,14 @@
                   x-text="testPlaying ? t('test_playing') : t('test_speaker')"></button>
         </div>
 
+        <!-- Dynamic Speaker Output Volume -->
+        <div class="px-3.5 py-2.5 rounded-[16px] bg-tile flex items-center gap-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-fg3 shrink-0" x-text="t('speaker_volume')"></span>
+          <input type="range" min="0" max="100" class="sp-slider flex-1"
+                 :value="telemetry.output_volume_pct" @input="setOutputVolume($event.target.value)">
+          <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right" x-text="(telemetry.output_volume_pct ?? 100) + '%'"></span>
+        </div>
+
         <!-- Compact Connected Senders Mixer (Only shown when senders are active) -->
         <div x-show="telemetry.senders.length > 0" x-cloak class="space-y-2">
           <template x-for="s in telemetry.senders" :key="s.sender_id">

@@ -19,7 +19,7 @@ use tokio::sync::{mpsc, watch, Mutex, Notify};
 use tokio::task::JoinHandle;
 
 use crate::bluez_guard::{
-    extract_bt_mac_from_sink, get_avrcp_volume, set_sink_unity_and_avrcp,
+    extract_bt_mac_from_sink, get_avrcp_volume, set_sink_unity_and_avrcp, set_sink_volume_pct,
     spawn_bluez_reconnect_guard, switch_bt_profile_sbc_xq,
 };
 use crate::discovery::{MdnsAdvertiser, MdnsBrowser, MdnsService};
@@ -231,6 +231,26 @@ impl DaemonRuntime {
                     .set_mute(sender_id, muted);
                 IpcResponse::Ok {
                     message: if muted { "muted" } else { "unmuted" }.into(),
+                }
+            }
+            IpcRequest::SetOutputVolume { volume_pct } => {
+                let sink = self
+                    .state
+                    .inner
+                    .read()
+                    .await
+                    .config
+                    .output_sink
+                    .clone()
+                    .unwrap_or_default();
+                match set_sink_volume_pct(&sink, volume_pct).await {
+                    Ok(clamped) => {
+                        self.state.inner.write().await.output_volume_pct = clamped;
+                        IpcResponse::Ok {
+                            message: format!("output volume set to {clamped}%"),
+                        }
+                    }
+                    Err(e) => err_resp("volume_failed", &e.to_string()),
                 }
             }
             IpcRequest::RevokePeer { peer_id } => {
@@ -459,7 +479,7 @@ impl DaemonRuntime {
         self.stop_receiver_inner().await;
         self.stop_sender_inner().await;
 
-        let (frame_tx, mut frame_rx) = mpsc::channel::<Vec<f32>>(32);
+        let (frame_tx, mut frame_rx) = mpsc::channel::<Vec<f32>>(64);
         let pw_handle =
             match PwSenderHandle::start(&peer.name, auto_default, frame_samples, frame_tx) {
                 Ok(h) => h,
@@ -941,23 +961,8 @@ impl DaemonRuntime {
                                 }
                             }
                         }
-                        GainGuardAlert::ClientVolumeLowOrMuted { .. } => {
-                            let dump_clone = dump.clone();
-                            let _ = tokio::task::spawn_blocking(move || {
-                                if let Some(id) =
-                                    find_node_id_by_name(&dump_clone, SENDER_NODE_NAME)
-                                {
-                                    let id_s = id.to_string();
-                                    let _ = Command::new("wpctl")
-                                        .args(["set-mute", &id_s, "0"])
-                                        .status();
-                                    let _ = Command::new("wpctl")
-                                        .args(["set-volume", &id_s, "1.0"])
-                                        .status();
-                                }
-                            })
-                            .await;
-                        }
+                        // Respect user dynamic volume & mute on Linux sender sink (never force back to 100%)
+                        GainGuardAlert::ClientVolumeLowOrMuted { .. } => {}
                         other => remaining.push(other),
                     }
                 }
@@ -1014,9 +1019,18 @@ impl DaemonRuntime {
                         info = inspect_receiver_graph(&fresh_dump, &sink, fresh_avrcp);
                     }
                 }
+                let alerts = if lock_unity {
+                    info.alerts
+                } else {
+                    info.alerts
+                        .into_iter()
+                        .filter(|a| !matches!(a, GainGuardAlert::OutputVolumeLow { .. }))
+                        .collect()
+                };
                 let mut guard = self.state.inner.write().await;
-                guard.active_alerts = info.alerts;
+                guard.active_alerts = alerts;
                 guard.active_bt_codec = info.bt_codec;
+                guard.output_volume_pct = if info.muted { 0 } else { info.volume_pct };
             }
         }
     }

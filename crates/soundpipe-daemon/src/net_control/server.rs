@@ -307,7 +307,7 @@ async fn handle_auth_and_session(
 
     {
         let mut mixer = state.mixer.lock().expect("mixer lock poisoned");
-        mixer.upsert_sender(sender_id, u32::from(target_jitter_ms.clamp(10, 200)));
+        mixer.upsert_sender(sender_id, u32::from(target_jitter_ms.clamp(20, 200)));
         mixer.set_trim(sender_id, f32::from(peer.trim_pct.min(100)) / 100.0);
     }
 

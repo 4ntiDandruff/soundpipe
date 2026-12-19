@@ -11,7 +11,7 @@ function soundpipeApp() {
     selectedPeerId: null,
     testPlaying: false,
     testTimer: null,
-    lanBufferOptions: [10, 15, 20, 30],
+    lanBufferOptions: [15, 20, 25, 35],
     wanBufferOptions: [20, 30, 40, 60],
     bitrateOptions: [128, 160, 192],
     config: {
@@ -20,11 +20,11 @@ function soundpipeApp() {
       control_port: 47100,
       media_port: 47101,
       output_sink: null,
-      lock_output_unity: true,
+      lock_output_unity: false,
       receiver_autostart: false,
       auto_set_default_sink: true,
       default_mode: "lan_pcm",
-      lan_buffer_ms: 15,
+      lan_buffer_ms: 25,
       wan_buffer_ms: 40,
       wan_bitrate_kbps: 160,
       ui_theme: "dark",
@@ -52,6 +52,7 @@ function soundpipeApp() {
       jitter_ms: 0,
       packet_loss_pct: 0,
       active_bt_codec: null,
+      output_volume_pct: 100,
       senders: [],
       alerts: []
     },
@@ -510,6 +511,15 @@ function soundpipeApp() {
       } finally {
         this.busy = false;
       }
+    },
+
+    async setOutputVolume(volumePct) {
+      const pct = Math.max(0, Math.min(100, Number(volumePct)));
+      this.telemetry.output_volume_pct = pct;
+      await this.invokeIpc({
+        cmd: "set_output_volume",
+        volume_pct: pct
+      });
     },
 
     async setSenderTrim(senderId, trimPct) {

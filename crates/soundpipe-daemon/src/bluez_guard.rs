@@ -139,6 +139,45 @@ pub async fn set_sink_unity_and_avrcp(sink_node_name: &str) -> Result<(), AudioE
     Ok(())
 }
 
+pub async fn set_sink_volume_pct(sink_node_name: &str, volume_pct: u8) -> Result<u8, AudioError> {
+    let clamped = volume_pct.min(100);
+    let sink_owned = sink_node_name.to_string();
+    tokio::task::spawn_blocking(move || -> Result<u8, AudioError> {
+        let dump = run_pw_dump()?;
+        let resolved = inspect_receiver_graph(&dump, &sink_owned, None).resolved_sink;
+        let target = if resolved.is_empty() {
+            sink_owned
+        } else {
+            resolved
+        };
+        let Some(id) = find_node_id_by_name(&dump, &target) else {
+            return Err(AudioError::PipeWire(format!(
+                "output sink '{target}' not found"
+            )));
+        };
+        let id_str = id.to_string();
+        if clamped == 0 {
+            let _ = Command::new("wpctl")
+                .args(["set-volume", &id_str, "0.0"])
+                .status();
+            let _ = Command::new("wpctl")
+                .args(["set-mute", &id_str, "1"])
+                .status();
+        } else {
+            let _ = Command::new("wpctl")
+                .args(["set-mute", &id_str, "0"])
+                .status();
+            let vol_arg = format!("{:.2}", f32::from(clamped) / 100.0);
+            let _ = Command::new("wpctl")
+                .args(["set-volume", &id_str, &vol_arg])
+                .status();
+        }
+        Ok(clamped)
+    })
+    .await
+    .map_err(|e| AudioError::PipeWire(format!("spawn_blocking failed: {e}")))?
+}
+
 pub fn switch_bt_profile_sbc_xq(device_name: &str) -> Result<bool, AudioError> {
     let dump = run_pw_dump()?;
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&dump) else {
@@ -214,11 +253,10 @@ pub fn spawn_bluez_reconnect_guard(
                 }
             };
 
+            // Only react to newly connected BlueZ interfaces (InterfacesAdded), NEVER to
+            // PropertiesChanged, so user-initiated volume adjustments are never fought back to 100%.
             let member = msg.header().member().map(|m| m.as_str().to_string());
-            if !matches!(
-                member.as_deref(),
-                Some("InterfacesAdded" | "PropertiesChanged")
-            ) {
+            if member.as_deref() != Some("InterfacesAdded") {
                 continue;
             }
 

@@ -20,6 +20,7 @@ fn usage() {
            disconnect\n  \
            trim <sender-id> <0..100>\n  \
            mute <sender-id> <on|off>\n  \
+           volume <0..100>\n  \
            peers\n  \
            revoke <peer-id>\n  \
            undo-revoke <peer-id>\n  \
@@ -249,6 +250,14 @@ fn build_request(args: &[String]) -> Result<IpcRequest, String> {
                 _ => return Err("usage: mute <sender-id> <on|off>".into()),
             };
             Ok(IpcRequest::SetSenderMute { sender_id, muted })
+        }
+        "volume" => {
+            let volume_pct = args
+                .get(1)
+                .and_then(|s| s.parse::<u8>().ok())
+                .filter(|&v| v <= 100)
+                .ok_or("usage: volume <0..100>")?;
+            Ok(IpcRequest::SetOutputVolume { volume_pct })
         }
         "revoke" => {
             let peer_id = args.get(1).cloned().ok_or("usage: revoke <peer-id>")?;

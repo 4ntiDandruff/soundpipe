@@ -138,6 +138,8 @@ pub struct TelemetryTick {
     pub jitter_ms: f32,
     pub packet_loss_pct: f32,
     pub active_bt_codec: Option<String>,
+    #[serde(default = "default_output_volume_pct")]
+    pub output_volume_pct: u8,
     pub senders: Vec<SenderTelemetry>,
     pub alerts: Vec<GainGuardAlert>,
 }
@@ -160,10 +162,15 @@ impl Default for TelemetryTick {
             jitter_ms: 0.0,
             packet_loss_pct: 0.0,
             active_bt_codec: None,
+            output_volume_pct: 100,
             senders: Vec::new(),
             alerts: Vec::new(),
         }
     }
+}
+
+fn default_output_volume_pct() -> u8 {
+    100
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -243,6 +250,9 @@ pub enum IpcRequest {
     SetSenderMute {
         sender_id: u32,
         muted: bool,
+    },
+    SetOutputVolume {
+        volume_pct: u8,
     },
     RevokePeer {
         peer_id: String,

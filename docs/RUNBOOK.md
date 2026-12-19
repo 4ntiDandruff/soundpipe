@@ -83,6 +83,9 @@ systemctl --user is-active soundpiped.service
 # Status audio live (Receiver sehat: receiver_running=true ... alerts=0 ... clips=0)
 soundpipe-ctl status
 
+# Atur volume dinamis speaker output Receiver (0-100%, tidak dikunci 100%)
+soundpipe-ctl volume 75
+
 # Audit Gain-Guard (sehat: [+] Gain-Guard: clean (0 warnings))
 soundpipe-ctl gain-guard
 

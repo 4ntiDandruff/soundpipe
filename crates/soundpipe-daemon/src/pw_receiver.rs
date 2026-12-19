@@ -67,7 +67,7 @@ impl PwReceiverHandle {
                         *pw::keys::NODE_DESCRIPTION => "SoundPipe Receiver",
                         "audio.rate" => "48000",
                         *pw::keys::AUDIO_CHANNELS => "2",
-                        "node.latency" => "240/48000",
+                        "node.latency" => "512/48000",
                         "state.restore-props" => "false",
                         "state.default-volume" => "1.0",
                         "node.pause-on-idle" => "false",
@@ -111,7 +111,7 @@ impl PwReceiverHandle {
                                 };
                                 let total_floats = frames * usize::from(CHANNELS);
                                 st.scratch.resize(total_floats, 0.0);
-                                if let Ok(mut guard) = st.mixer.try_lock() {
+                                if let Ok(mut guard) = st.mixer.lock() {
                                     guard.mix_block(&mut st.scratch[..total_floats]);
                                 } else {
                                     st.scratch[..total_floats].fill(0.0);

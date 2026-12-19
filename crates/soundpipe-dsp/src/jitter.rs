@@ -35,6 +35,7 @@ pub struct JitterBuffer {
     last_push_time: Option<Instant>,
     ema_interval_ms: f32,
     ema_jitter_ms: f32,
+    empty_frames: usize,
     underruns: u64,
     lost_packets: u64,
     received_packets: u64,
@@ -67,6 +68,7 @@ impl JitterBuffer {
             last_push_time: None,
             ema_interval_ms: 5.0,
             ema_jitter_ms: 0.0,
+            empty_frames: 0,
             underruns: 0,
             lost_packets: 0,
             received_packets: 0,
@@ -222,11 +224,45 @@ impl JitterBuffer {
         if !self.primed {
             if self.pcm.len() >= self.target_frames {
                 self.primed = true;
+                self.empty_frames = 0;
                 self.ema_fill = self.pcm.len() as f64;
+                self.prev_sample = (0.0, 0.0);
+                self.curr_sample = (0.0, 0.0);
+                self.frac_pos = 1.0;
+                // Smooth 5ms fade-in on stream wakeup prevents clicks at start of notifications
+                let fade_len = ((self.sample_rate as usize * 5) / 1000).min(self.pcm.len());
+                for i in 0..fade_len {
+                    let g = (i + 1) as f32 / (fade_len.max(1) as f32);
+                    if let Some(sample) = self.pcm.get_mut(i) {
+                        sample.0 *= g;
+                        sample.1 *= g;
+                    }
+                }
             } else {
                 out.fill(0.0);
                 return self.stats();
             }
+        }
+
+        // If stream went completely idle for >= 40ms, re-arm pre-buffering so the next
+        // notification/audio burst buffers cleanly to target_frames without startup underruns.
+        let idle_reprime_frames = ((self.sample_rate as usize * 40) / 1000).max(960);
+        if self.pcm.is_empty() && self.reorder.is_empty() {
+            self.empty_frames = self.empty_frames.saturating_add(out_frames);
+            self.drift_int = 0.0;
+            self.drift_ppm = 0.0;
+            self.ema_fill = self.target_frames as f64;
+            if self.empty_frames >= idle_reprime_frames {
+                self.primed = false;
+                self.prev_sample = (0.0, 0.0);
+                self.curr_sample = (0.0, 0.0);
+                self.frac_pos = 1.0;
+                self.last_pushed_sample = (0.0, 0.0);
+                out.fill(0.0);
+                return self.stats();
+            }
+        } else {
+            self.empty_frames = 0;
         }
 
         // Smooth PI clock-drift tracker; freeze & re-center when stream is idle/empty

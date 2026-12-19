@@ -6,9 +6,12 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.net.wifi.WifiManager;
@@ -33,8 +36,10 @@ public final class SoundPipeService extends Service {
     public static final String ACTION_SWITCH_TRANSPORT =
             "id.web.megapass.soundpipe.ACTION_SWITCH_TRANSPORT";
     public static final String ACTION_SWITCH_PEER = "id.web.megapass.soundpipe.ACTION_SWITCH_PEER";
+    public static final String ACTION_SET_VOLUME = "id.web.megapass.soundpipe.ACTION_SET_VOLUME";
 
     public static final String EXTRA_PEER_ID = "peer_id";
+    public static final String EXTRA_VOLUME_PCT = "volume_pct";
     public static final String EXTRA_SOURCE_MODE = "source_mode";
     public static final String EXTRA_TRANSPORT_MODE = "transport_mode";
     public static final String EXTRA_RESULT_CODE = "result_code";
@@ -65,6 +70,8 @@ public final class SoundPipeService extends Service {
     private WifiManager.WifiLock wifiLock;
     private MediaProjection mediaProjection;
     private MediaProjection.Callback projectionCallback;
+    private VolumeChangeReceiver volumeReceiver;
+    private boolean volumeReceiverRegistered = false;
 
     private volatile long nativeHandle = 0;
     private volatile boolean streaming = false;
@@ -72,6 +79,7 @@ public final class SoundPipeService extends Service {
     private volatile String activePeerName = "";
     private volatile String activeSourceMode = "media";
     private volatile String activeTransportMode = "lan_pcm";
+    private volatile int activeVolumePct = 100;
 
     public static void setCallback(Callback cb) {
         uiCallback = cb;
@@ -98,13 +106,91 @@ public final class SoundPipeService extends Service {
         return activeTransportMode;
     }
 
+    public int getActiveVolumePct() {
+        return activeVolumePct;
+    }
+
+    public static float cubicGainFromPct(int pct) {
+        int c = Math.max(0, Math.min(100, pct));
+        float v = c / 100.0f;
+        return v * v * v;
+    }
+
+    public int readPhoneMediaVolumePct() {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) {
+            return peerStore != null ? peerStore.getVolumePct() : 100;
+        }
+        if (am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+            return 0;
+        }
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (max <= 0) return 100;
+        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        return Math.max(0, Math.min(100, Math.round((cur * 100.0f) / max)));
+    }
+
+    public void applyVolumePct(int pct, boolean persist) {
+        int clamped = Math.max(0, Math.min(100, pct));
+        this.activeVolumePct = clamped;
+        if (persist && peerStore != null) {
+            peerStore.setVolumePct(clamped);
+        }
+        long h = this.nativeHandle;
+        if (h != 0) {
+            NativeBridge.nativeSetGain(h, cubicGainFromPct(clamped));
+        }
+        notifyStateChanged();
+    }
+
+    public void syncGainForCurrentMode() {
+        int pct =
+                ("media".equals(activeSourceMode)
+                                && peerStore != null
+                                && peerStore.getFollowPhoneVolume())
+                        ? readPhoneMediaVolumePct()
+                        : (peerStore != null ? peerStore.getVolumePct() : activeVolumePct);
+        applyVolumePct(pct, false);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         activeInstance = this;
         peerStore = new PeerStore(this);
+        activeVolumePct = peerStore.getVolumePct();
         scheduler = Executors.newSingleThreadScheduledExecutor();
         ensureChannel();
+        registerVolumeReceiver();
+    }
+
+    private void registerVolumeReceiver() {
+        if (volumeReceiverRegistered) return;
+        volumeReceiver = new VolumeChangeReceiver(this);
+        IntentFilter filter = new IntentFilter();
+        filter.addAction("android.media.VOLUME_CHANGED_ACTION");
+        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(volumeReceiver, filter);
+            }
+            volumeReceiverRegistered = true;
+        } catch (Exception e) {
+            Log.w(TAG, "Volume receiver register warning", e);
+        }
+    }
+
+    private void unregisterVolumeReceiver() {
+        if (!volumeReceiverRegistered || volumeReceiver == null) return;
+        try {
+            unregisterReceiver(volumeReceiver);
+        } catch (Exception e) {
+            Log.w(TAG, "Volume receiver unregister warning", e);
+        }
+        volumeReceiverRegistered = false;
+        volumeReceiver = null;
     }
 
     @Override
@@ -135,6 +221,11 @@ public final class SoundPipeService extends Service {
         if (ACTION_SWITCH_PEER.equals(action)) {
             String nextPeerId = intent.getStringExtra(EXTRA_PEER_ID);
             switchPeerWhileStreaming(nextPeerId);
+            return START_STICKY;
+        }
+        if (ACTION_SET_VOLUME.equals(action)) {
+            int pct = intent.getIntExtra(EXTRA_VOLUME_PCT, activeVolumePct);
+            applyVolumePct(pct, true);
             return START_STICKY;
         }
         if (ACTION_START.equals(action)) {
@@ -201,6 +292,12 @@ public final class SoundPipeService extends Service {
             this.activePeerName = peerName;
             this.activeSourceMode = sourceMode;
             this.activeTransportMode = transportMode;
+            int initPct =
+                    ("media".equals(sourceMode) && peerStore.getFollowPhoneVolume())
+                            ? readPhoneMediaVolumePct()
+                            : peerStore.getVolumePct();
+            this.activeVolumePct = initPct;
+            NativeBridge.nativeSetGain(handle, cubicGainFromPct(initPct));
 
             try {
                 if ("mic".equals(sourceMode)) {
@@ -305,6 +402,7 @@ public final class SoundPipeService extends Service {
             }
             long oldHandle = nativeHandle;
             nativeHandle = nextHandle;
+            NativeBridge.nativeSetGain(nextHandle, cubicGainFromPct(activeVolumePct));
             activeTransportMode = nextMode;
             peerStore.setTransportMode(nextMode);
             if (oldHandle != 0) {
@@ -337,6 +435,7 @@ public final class SoundPipeService extends Service {
             }
             long oldHandle = nativeHandle;
             nativeHandle = nextHandle;
+            NativeBridge.nativeSetGain(nextHandle, cubicGainFromPct(activeVolumePct));
             activePeerId = peer.optString("peer_id", "");
             activePeerName = peer.optString("name", "Receiver");
             if (oldHandle != 0) {
@@ -549,6 +648,7 @@ public final class SoundPipeService extends Service {
 
     @Override
     public void onDestroy() {
+        unregisterVolumeReceiver();
         synchronized (lock) {
             stopCaptureAndSessionLocked(true);
             releaseLocks();
@@ -560,6 +660,24 @@ public final class SoundPipeService extends Service {
             activeInstance = null;
         }
         super.onDestroy();
+    }
+
+    private static final class VolumeChangeReceiver extends BroadcastReceiver {
+        private final SoundPipeService service;
+
+        VolumeChangeReceiver(SoundPipeService service) {
+            this.service = service;
+        }
+
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (service.streaming
+                    && "media".equals(service.activeSourceMode)
+                    && service.peerStore != null
+                    && service.peerStore.getFollowPhoneVolume()) {
+                service.applyVolumePct(service.readPhoneMediaVolumePct(), false);
+            }
+        }
     }
 
     private static final class ProjectionStopCallback extends MediaProjection.Callback {

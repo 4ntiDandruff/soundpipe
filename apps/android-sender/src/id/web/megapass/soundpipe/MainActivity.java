@@ -168,6 +168,8 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             obj.put("lan_buffer_ms", peerStore.getLanBufferMs());
             obj.put("wan_buffer_ms", peerStore.getWanBufferMs());
             obj.put("wan_bitrate_kbps", peerStore.getWanBitrateKbps());
+            obj.put("volume_pct", active ? svc.getActiveVolumePct() : peerStore.getVolumePct());
+            obj.put("follow_phone_volume", peerStore.getFollowPhoneVolume());
             obj.put(
                     "selected_peer_id",
                     active && !svc.getActivePeerId().isEmpty()
@@ -490,6 +492,35 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
                                 "window.__soundpipeOnTestDone && window.__soundpipeOnTestDone("
                                         + JSONObject.quote(raw)
                                         + ");");
+                    });
+        }
+
+        @JavascriptInterface
+        public void setVolumePct(int pct) {
+            int clamped = Math.max(0, Math.min(100, pct));
+            host.peerStore.setVolumePct(clamped);
+            host.runOnUiThread(
+                    () -> {
+                        SoundPipeService svc = SoundPipeService.getInstance();
+                        if (svc != null && SoundPipeService.isRunningStreaming()) {
+                            svc.applyVolumePct(clamped, true);
+                        } else {
+                            host.pushStateToWebView();
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        public void setFollowPhoneVolume(boolean follow) {
+            host.peerStore.setFollowPhoneVolume(follow);
+            host.runOnUiThread(
+                    () -> {
+                        SoundPipeService svc = SoundPipeService.getInstance();
+                        if (svc != null && SoundPipeService.isRunningStreaming()) {
+                            svc.syncGainForCurrentMode();
+                        } else {
+                            host.pushStateToWebView();
+                        }
                     });
         }
 

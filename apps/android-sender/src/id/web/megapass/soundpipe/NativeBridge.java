@@ -14,6 +14,8 @@ public final class NativeBridge {
 
     public static native void nativeStopSession(long handle);
 
+    public static native void nativeSetGain(long handle, float gain);
+
     public static native int nativePushPcm16(
             long handle, short[] samples, int count, int channels);
 

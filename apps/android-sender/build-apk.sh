@@ -16,7 +16,13 @@ D8="$ANDROID_SDK/build-tools/$BUILD_TOOLS/d8"
 ZIPALIGN="$ANDROID_SDK/build-tools/$BUILD_TOOLS/zipalign"
 APKSIGNER="$ANDROID_SDK/build-tools/$BUILD_TOOLS/apksigner"
 ANDROID_JAR="$ANDROID_SDK/platforms/android-34/android.jar"
-OPUS_LIB_DIR="${SOUNDPIPE_OPUS_LIB_DIR:-$REPO_ROOT/target/android-deps/arm64-v8a}"
+if [ -n "${SOUNDPIPE_OPUS_LIB_DIR:-}" ]; then
+    OPUS_LIB_DIR="$SOUNDPIPE_OPUS_LIB_DIR"
+elif [ -f "$REPO_ROOT/target/android-deps/arm64-v8a/libopus.a" ]; then
+    OPUS_LIB_DIR="$REPO_ROOT/target/android-deps/arm64-v8a"
+else
+    OPUS_LIB_DIR="$HOME/.local/share/soundpipe-android-deps/arm64-v8a"
+fi
 
 SIGNING_ENV="${SIGNING_ENV:-$HOME/.config/soundpipe/android-signing.env}"
 if [ -f "$SIGNING_ENV" ]; then

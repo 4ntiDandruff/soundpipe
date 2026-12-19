@@ -410,3 +410,85 @@ fn test_jitter_buffer_recovers_from_large_packet_gap_without_jamming() {
         "must resume audible playback promptly after burst gap, max={max_after}"
     );
 }
+
+#[test]
+fn test_jitter_buffer_reprimes_cleanly_after_idle_notification_burst() {
+    let sr = 48_000u32;
+    let sine = |freq: f32, amp: f32, frames: usize, start_idx: usize| -> Vec<f32> {
+        let mut out = Vec::with_capacity(frames * 2);
+        for i in 0..frames {
+            let v = amp
+                * (2.0 * std::f32::consts::PI * freq * ((start_idx + i) as f32) / sr as f32).sin();
+            out.push(v);
+            out.push(v);
+        }
+        out
+    };
+
+    let mut jb = soundpipe_dsp::jitter::JitterBuffer::new(sr, 25, 100);
+    let mut seq = 0u32;
+
+    // 1. Prime and play initial audio
+    for _ in 0..8 {
+        let block = sine(440.0, 0.4, 240, seq as usize * 240);
+        jb.push(seq, &block);
+        seq += 1;
+    }
+    let mut out = vec![0.0f32; 512 * 2];
+    for _ in 0..4 {
+        jb.pop_resampled(&mut out);
+    }
+
+    // 2. Go completely idle for >60 ms (drains buffer and arms idle re-prime)
+    for _ in 0..10 {
+        jb.pop_resampled(&mut out);
+    }
+    let underruns_before = jb.stats().underruns;
+
+    // 3. Sudden short notification burst (880 Hz, ~250 ms) arriving in 5 ms chunks while
+    //    PipeWire pulls 512-frame (10.67 ms) quantums.
+    let mut captured = Vec::new();
+    let mut sample_idx = 0usize;
+    let mut pushed_frames = 0usize;
+    let mut pulled_frames = 0usize;
+    for tick in 0..24 {
+        pulled_frames += 512;
+        if tick < 20 {
+            while pushed_frames < pulled_frames {
+                let block = sine(880.0, 0.4, 240, sample_idx);
+                jb.push(seq, &block);
+                seq += 1;
+                sample_idx += 240;
+                pushed_frames += 240;
+            }
+        }
+        jb.pop_resampled(&mut out);
+        if tick == 19 {
+            assert_eq!(
+                jb.stats().underruns,
+                underruns_before,
+                "active notification burst after idle must have ZERO underruns"
+            );
+        }
+        for f in out.as_chunks::<2>().0 {
+            captured.push(f[0]);
+        }
+    }
+
+    let first = captured
+        .iter()
+        .position(|&v| v.abs() > 0.01)
+        .expect("audible");
+    let last = captured
+        .iter()
+        .rposition(|&v| v.abs() > 0.01)
+        .expect("audible end");
+    let mut max_step = 0.0f32;
+    for w in captured[first..=last].windows(2) {
+        max_step = max_step.max((w[1] - w[0]).abs());
+    }
+    assert!(
+        max_step < 0.075,
+        "notification burst must have zero glitch discontinuities, got max_step={max_step}"
+    );
+}

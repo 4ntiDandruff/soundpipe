@@ -147,10 +147,11 @@ impl PwSenderHandle {
                         "audio.rate" => "48000",
                         *pw::keys::AUDIO_CHANNELS => "2",
                         "audio.position" => "FL,FR",
-                        "node.latency" => "240/48000",
+                        "node.latency" => "512/48000",
                         "state.default-volume" => "1.0",
                         "node.pause-on-idle" => "false",
                         "session.suspend-timeout-seconds" => "0",
+                        "node.always-process" => "true",
                     };
 
                     let stream = pw::stream::StreamBox::new(&core, SENDER_NODE_NAME, props)

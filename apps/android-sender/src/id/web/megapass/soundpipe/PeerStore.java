@@ -164,7 +164,23 @@ public final class PeerStore {
     }
 
     public int getLanBufferMs() {
-        return prefs.getInt("lan_buffer_ms", 15);
+        return prefs.getInt("lan_buffer_ms", 25);
+    }
+
+    public int getVolumePct() {
+        return Math.max(0, Math.min(100, prefs.getInt("volume_pct", 100)));
+    }
+
+    public void setVolumePct(int pct) {
+        prefs.edit().putInt("volume_pct", Math.max(0, Math.min(100, pct))).apply();
+    }
+
+    public boolean getFollowPhoneVolume() {
+        return prefs.getBoolean("follow_phone_volume", true);
+    }
+
+    public void setFollowPhoneVolume(boolean follow) {
+        prefs.edit().putBoolean("follow_phone_volume", follow).apply();
     }
 
     public int getWanBufferMs() {
