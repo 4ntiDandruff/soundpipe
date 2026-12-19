@@ -117,7 +117,7 @@ pub fn default_config_dir() -> PathBuf {
                 return PathBuf::from(roaming).join("SoundPipe");
             }
         }
-        return std::env::temp_dir().join("SoundPipe");
+        std::env::temp_dir().join("SoundPipe")
     }
     #[cfg(not(windows))]
     {

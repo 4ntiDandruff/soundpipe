@@ -18,14 +18,11 @@ use windows::Win32::Media::Audio::{
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
     PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
 };
-use windows::Win32::System::Com::StructuredStorage::{
-    PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
-};
 use windows::Win32::System::Com::{CoTaskMemAlloc, IAgileObject, BLOB, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentProcessId, SetEvent, WaitForSingleObject,
 };
-use windows::Win32::System::Variant::VT_BLOB;
+use windows::Win32::System::Variant::{PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, VT_BLOB};
 
 use super::{
     create_enumerator, target_stereo_f32_48k_format, ComGuard, MmcssProAudioGuard, PowerAwakeGuard,
