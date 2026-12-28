@@ -29,10 +29,31 @@ fn rms(samples: &[f32]) -> f32 {
 }
 
 #[tokio::test]
+async fn test_receiver_rebinds_same_port_after_shutdown() {
+    let dir = tempdir().unwrap();
+    let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
+    let first = UdpMediaReceiver::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        state.sessions.clone(),
+        state.mixer.clone(),
+    )
+    .await
+    .unwrap();
+    let addr = first.local_addr();
+    first.shutdown_and_wait().await;
+
+    let second = UdpMediaReceiver::bind(addr, state.sessions.clone(), state.mixer.clone())
+        .await
+        .unwrap();
+    assert_eq!(second.local_addr(), addr);
+    second.shutdown_and_wait().await;
+}
+
+#[tokio::test]
 async fn test_spake2_pair_then_multi_sender_udp_audio() {
     let dir = tempdir().unwrap();
     let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
-    let media_rx = UdpMediaReceiver::bind(
+    let mut media_rx = UdpMediaReceiver::bind(
         "127.0.0.1:0".parse().unwrap(),
         state.sessions.clone(),
         state.mixer.clone(),
@@ -170,7 +191,7 @@ async fn test_spake2_pair_then_multi_sender_udp_audio() {
 async fn test_udp_roaming_survives_source_port_change() {
     let dir = tempdir().unwrap();
     let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
-    let media_rx = UdpMediaReceiver::bind(
+    let mut media_rx = UdpMediaReceiver::bind(
         "127.0.0.1:0".parse().unwrap(),
         state.sessions.clone(),
         state.mixer.clone(),
@@ -256,7 +277,7 @@ async fn test_tcp_timeout_cleans_ghost_sender_slot() {
         ping_interval: Duration::from_millis(80),
         timeout: Duration::from_millis(260),
     };
-    let media_rx = UdpMediaReceiver::bind(
+    let mut media_rx = UdpMediaReceiver::bind(
         "127.0.0.1:0".parse().unwrap(),
         state.sessions.clone(),
         state.mixer.clone(),
@@ -320,7 +341,7 @@ async fn test_tcp_timeout_cleans_ghost_sender_slot() {
 async fn test_revoke_peer_drops_active_session_immediately() {
     let dir = tempdir().unwrap();
     let state = DaemonState::new(dir.path().to_path_buf()).unwrap();
-    let media_rx = UdpMediaReceiver::bind(
+    let mut media_rx = UdpMediaReceiver::bind(
         "127.0.0.1:0".parse().unwrap(),
         state.sessions.clone(),
         state.mixer.clone(),

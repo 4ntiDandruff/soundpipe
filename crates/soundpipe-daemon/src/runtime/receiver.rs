@@ -38,7 +38,7 @@ impl DaemonRuntime {
         self.stop_receiver_inner().await;
 
         let media_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), cfg.media_port);
-        let media = match UdpMediaReceiver::bind(
+        let mut media = match UdpMediaReceiver::bind(
             media_addr,
             self.state.sessions.clone(),
             self.state.mixer.clone(),
@@ -112,7 +112,7 @@ impl DaemonRuntime {
 
     pub(super) async fn stop_receiver_inner(&self) {
         if let Some(rx) = self.receiver.lock().await.take() {
-            rx.stop();
+            rx.stop().await;
         }
         self.state.sessions.write().await.clear();
         {

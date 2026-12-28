@@ -40,7 +40,7 @@ pub struct ActiveSessionInfo {
 pub struct UdpMediaReceiver {
     local_addr: SocketAddr,
     cancel_tx: watch::Sender<bool>,
-    task: JoinHandle<()>,
+    task: Option<JoinHandle<()>>,
 }
 
 impl UdpMediaReceiver {
@@ -151,7 +151,7 @@ impl UdpMediaReceiver {
         Ok(Self {
             local_addr,
             cancel_tx,
-            task,
+            task: Some(task),
         })
     }
 
@@ -159,9 +159,18 @@ impl UdpMediaReceiver {
         self.local_addr
     }
 
-    pub fn shutdown(&self) {
+    pub fn shutdown(&mut self) {
         let _ = self.cancel_tx.send(true);
-        self.task.abort();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+
+    pub async fn shutdown_and_wait(mut self) {
+        let _ = self.cancel_tx.send(true);
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
     }
 }
 

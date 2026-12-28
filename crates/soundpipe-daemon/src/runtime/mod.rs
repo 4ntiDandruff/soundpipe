@@ -33,14 +33,14 @@ pub(super) struct LiveReceiver {
 }
 
 impl LiveReceiver {
-    pub(super) fn stop(self) {
+    pub(super) async fn stop(self) {
         let _ = self.bluez_cancel.send(true);
         self.bluez_task.abort();
         if let Some(adv) = self.mdns {
             adv.shutdown();
         }
         self.ctrl.shutdown();
-        self.media.shutdown();
+        self.media.shutdown_and_wait().await;
         self.pw.stop();
     }
 }

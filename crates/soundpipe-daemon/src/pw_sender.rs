@@ -386,7 +386,11 @@ impl PwSenderHandle {
 
         let default_guard = if auto_default {
             thread::sleep(Duration::from_millis(80));
-            DefaultSinkGuard::activate(WpctlSinkSwitcher, SENDER_NODE_NAME).ok()
+            let guard = DefaultSinkGuard::activate(WpctlSinkSwitcher, SENDER_NODE_NAME).ok();
+            if guard.is_some() {
+                move_existing_streams_to_sender_sink();
+            }
+            guard
         } else {
             None
         };
@@ -455,6 +459,30 @@ pub(crate) fn ensure_pw_init() {
     INIT.call_once(|| {
         pw::init();
     });
+}
+
+fn move_existing_streams_to_sender_sink() {
+    let Ok(out) = Command::new("pactl")
+        .args(["list", "short", "sink-inputs"])
+        .output()
+    else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Some(id) = line.split_whitespace().next() else {
+            continue;
+        };
+        if id.bytes().all(|b| b.is_ascii_digit()) {
+            let _ = Command::new("pactl")
+                .args(["move-sink-input", id, SENDER_NODE_NAME])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
 }
 
 fn load_null_sink(server_name: &str) -> Result<String, AudioError> {
