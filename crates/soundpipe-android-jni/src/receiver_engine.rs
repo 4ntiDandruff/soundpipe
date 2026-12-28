@@ -309,16 +309,14 @@ impl ReceiverEngine {
             .unwrap_or_default()
     }
 
-    pub fn set_sender_trim(&self, sender_id: u32, trim_pct: u8) {
-        let pct = trim_pct.min(150);
-        let gain = (pct as f32 / 100.0).powi(3);
+    pub fn set_sender_trim(&self, sender_id: u32, _trim_pct: u8) {
         if let Ok(mut st) = self.state.lock() {
             if let Some(meta) = st.senders.get_mut(&sender_id) {
-                meta.trim_pct = pct;
+                meta.trim_pct = 100;
             }
         }
         if let Ok(mut mg) = self.mixer_guard.lock() {
-            mg.mixer.set_trim(sender_id, gain);
+            mg.mixer.set_trim(sender_id, 1.0);
         }
     }
 

@@ -484,12 +484,6 @@ window.soundpipeApp = function soundpipeApp() {
       if (b && b.setReceiverDuckingEnabled) b.setReceiverDuckingEnabled(next);
     },
 
-    setRxSenderTrim(senderId, val) {
-      const pct = Math.max(0, Math.min(150, parseInt(val, 10) || 0));
-      const b = bridge();
-      if (b && b.setReceiverSenderTrim) b.setReceiverSenderTrim(senderId, pct);
-    },
-
     toggleRxSenderMute(s) {
       const next = !s.muted;
       s.muted = next;

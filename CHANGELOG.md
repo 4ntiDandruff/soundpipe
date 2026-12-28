@@ -11,7 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - PipeWire sender uses null-sink monitor with `monitor.channel-volumes=false` so captured PCM stays bit-exact unity while KDE/panel volume and mute stay 2-way synced, with a 600 ms anti-echo guard suppressing stale remote volume echoes.
-- Android APK bumped to `versionCode=9`; zero control port falls back to default `47100` on daemon and Android clients.
+- Android APK bumped to `versionCode=10`; zero control port falls back to default `47100` on daemon and Android clients.
 
 ### Fixed
 - Peer `control_port=0` from pairing is treated as default `47100` in daemon `resolve_host_port` and Android `parse_host_port`; pairing server stores `DEFAULT_CONTROL_PORT`.
@@ -19,7 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Receiver shutdown now awaits the UDP media task before rebinding, eliminating `Address already in use` when changing receiver output sink while running.
 - Linux sender moves existing active playback streams to `soundpipe_out` on start/connect so long-running browser and music apps enter the tunnel automatically.
 - Desktop window is now fixed at `620x800` (non-resizable/maximizable) with a compact 2-column sender mixer and paired-device grid, so Sender/Receiver views and dialogs fit without vertical scrolling or truncated labels.
-- Receiver gain slider removed; every active sender is mixed at fixed 100% input trim (`trim_pct`).
+- Receiver gain slider removed on Desktop and Android Receiver; every active sender is mixed at fixed 100% input trim (`trim_pct`).
 
 ## [0.4.0] - 2026-12-20
 
