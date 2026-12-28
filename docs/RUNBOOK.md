@@ -23,6 +23,9 @@
 systemctl --user start soundpiped.service
 systemctl --user restart soundpiped.service
 
+# Build ulang & deploy desktop/daemon ke hizam dan michael (dijalankan dari hizam)
+./packaging/scripts/deploy-nodes.sh
+
 # Build ulang & pasang APK Android Sender via ADB
 ./apps/android-sender/build-apk.sh
 adb -s <PHONE_IP>:5555 install -r target/dist/soundpipe-sender-android-arm64.apk
