@@ -381,6 +381,9 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             obj.put("battery_unrestricted", isBatteryUnrestricted());
             obj.put("streaming", active);
             obj.put("connected", active && svc.isConnected());
+            boolean rxActive = svc != null && SoundPipeService.isRunningReceiver();
+            obj.put("receiver_running", rxActive);
+            obj.put("receiver_telemetry", rxActive ? svc.latestReceiverTelemetryJson() : "{}");
             return obj.toString();
         } catch (Exception e) {
             return "{}";
@@ -828,6 +831,116 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         @JavascriptInterface
         public void haptic(String style) {
             host.triggerHaptic(style);
+        }
+
+
+        @JavascriptInterface
+        public void startReceiver() {
+            host.runOnUiThread(() -> {
+                Intent intent = new Intent(host, SoundPipeService.class);
+                intent.setAction(SoundPipeService.ACTION_START_RECEIVER);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    host.startForegroundService(intent);
+                } else {
+                    host.startService(intent);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopReceiver() {
+            host.runOnUiThread(() -> {
+                SoundPipeService svc = SoundPipeService.getInstance();
+                if (svc != null) {
+                    svc.stopReceiverMode();
+                } else {
+                    Intent intent = new Intent(host, SoundPipeService.class);
+                    intent.setAction(SoundPipeService.ACTION_STOP_RECEIVER);
+                    host.startService(intent);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String startReceiverPairing() {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            if (svc == null) {
+                return "{\"ok\":false,\"error\":\"Service not ready\"}";
+            }
+            return svc.startReceiverPairing();
+        }
+
+        @JavascriptInterface
+        public void stopReceiverPairing() {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            if (svc != null) {
+                svc.stopReceiverPairing();
+            }
+        }
+
+        @JavascriptInterface
+        public void setReceiverSenderTrim(int senderId, int trimPct) {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            if (svc != null) {
+                svc.setReceiverSenderTrim(senderId, trimPct);
+            }
+        }
+
+        @JavascriptInterface
+        public void setReceiverSenderMuted(int senderId, boolean muted) {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            if (svc != null) {
+                svc.setReceiverSenderMuted(senderId, muted);
+            }
+        }
+
+        @JavascriptInterface
+        public void setReceiverDuckingEnabled(boolean enabled) {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            if (svc != null) {
+                svc.setReceiverDuckingEnabled(enabled);
+            }
+        }
+
+        @JavascriptInterface
+        public void setReceiverVolumePct(int pct) {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            if (svc != null) {
+                svc.setReceiverLocalVolumePct(pct);
+            }
+        }
+
+        @JavascriptInterface
+        public void setReceiverMuted(boolean muted) {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            if (svc != null) {
+                svc.setReceiverLocalMuted(muted);
+            }
+        }
+
+        @JavascriptInterface
+        public String getReceiverTelemetryJson() {
+            SoundPipeService svc = SoundPipeService.getInstance();
+            return svc != null ? svc.latestReceiverTelemetryJson() : "{}";
+        }
+
+
+        @JavascriptInterface
+        public void checkForUpdate() {
+            new Thread(() -> {
+                String json = UpdateChecker.checkLatestJson(host);
+                host.evalJs("window.__soundpipeOnUpdateCheck && window.__soundpipeOnUpdateCheck("
+                        + JSONObject.quote(json) + ");");
+            }, "sp-ota-check").start();
+        }
+
+        @JavascriptInterface
+        public void installUpdate(String apkUrl, String sha256) {
+            new Thread(() -> {
+                String json = UpdateChecker.downloadAndLaunchInstaller(host, apkUrl, sha256);
+                host.evalJs("window.__soundpipeOnUpdateInstall && window.__soundpipeOnUpdateInstall("
+                        + JSONObject.quote(json) + ");");
+            }, "sp-ota-install").start();
         }
 
         @JavascriptInterface

@@ -87,6 +87,23 @@ async function closeTopLayer(dlg) {
 
 window.soundpipeApp = function soundpipeApp() {
   return {
+    role: "sender",
+    receiverRunning: false,
+    rxPollHandle: null,
+    rxVolumePct: 100,
+    rxMuted: false,
+    rxDuckingEnabled: true,
+    rxLastVolTouchMs: 0,
+    rxPairPin: "",
+    rxPairUri: "",
+    rxPairQrSvg: "",
+    otaBusy: false,
+    otaInstalling: false,
+    otaStatus: "",
+    otaLatest: "",
+    otaApkUrl: "",
+    otaSha256: "",
+    rxTelemetry: { running: false, control_port: 47100, media_port: 47101, output_rms_l: -120, output_rms_r: -120, output_peak_l: -120, output_peak_r: -120, limiter_gr_db: 0, total_clipped: 0, sender_count: 0, senders: [] },
     theme: "dark",
     lang: "en",
     sourceMode: "media",
@@ -162,6 +179,31 @@ window.soundpipeApp = function soundpipeApp() {
           if (typeof t.server_muted === "boolean" && Date.now() - this.lastMuteTouchMs > 450) {
             this.outputMuted = t.server_muted;
           }
+        } catch (_) {}
+      };
+      window.__soundpipeOnUpdateCheck = (raw) => {
+        this.otaBusy = false;
+        try {
+          const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (!res.ok) {
+            this.otaStatus = res.error || "Check failed";
+            this.otaApkUrl = "";
+          } else if (res.has_update && res.apk_url) {
+            this.otaLatest = res.latest || "";
+            this.otaApkUrl = res.apk_url;
+            this.otaSha256 = res.sha256 || "";
+            this.otaStatus = "v" + this.otaLatest;
+          } else {
+            this.otaApkUrl = "";
+            this.otaStatus = this.t("ota_up_to_date") + " (v" + (res.current || "") + ")";
+          }
+        } catch (_) { this.otaStatus = "Check failed"; }
+      };
+      window.__soundpipeOnUpdateInstall = (raw) => {
+        this.otaInstalling = false;
+        try {
+          const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (!res.ok) { this.showToast("bad", res.error || "Update failed"); }
         } catch (_) {}
       };
       window.__soundpipeOnPairResult = (raw) => {
@@ -244,6 +286,13 @@ window.soundpipeApp = function soundpipeApp() {
       if (Array.isArray(st.peers)) this.peers = st.peers;
       if (Array.isArray(st.discovered)) this.discovered = st.discovered;
       this.streaming = !!st.streaming;
+      if (typeof st.receiver_running === "boolean") {
+        this.receiverRunning = st.receiver_running;
+        if (this.receiverRunning) { this.startRxPoll(); }
+      }
+      if (st.receiver_telemetry && typeof st.receiver_telemetry === "string") {
+        try { this.applyRxTelemetry(JSON.parse(st.receiver_telemetry)); } catch (_) {}
+      }
       this.connected = !!st.connected;
       this.batteryUnrestricted = !!st.battery_unrestricted;
       if (st.selected_peer_id) {
@@ -310,6 +359,142 @@ window.soundpipeApp = function soundpipeApp() {
     fmtDb(db) {
       if (!Number.isFinite(db) || db <= -100) return "-inf";
       return `${db.toFixed(1)}`;
+    },
+
+
+    switchRole(nextRole) {
+      if (nextRole !== "sender" && nextRole !== "receiver") return;
+      this.role = nextRole;
+      if (nextRole === "receiver" && this.receiverRunning) {
+        this.startRxPoll();
+      }
+    },
+
+    toggleReceiverPower() {
+      const b = bridge();
+      if (!b) return;
+      if (this.receiverRunning) {
+        if (b.stopReceiver) b.stopReceiver();
+        this.receiverRunning = false;
+        this.stopRxPoll();
+        this.rxPairPin = "";
+        this.rxPairQrSvg = "";
+      } else {
+        if (b.startReceiver) b.startReceiver();
+        this.receiverRunning = true;
+        this.startRxPoll();
+      }
+    },
+
+    startRxPoll() {
+      if (this.rxPollHandle) return;
+      this.rxPollHandle = setInterval(() => {
+        if (!this.receiverRunning) {
+          this.stopRxPoll();
+          return;
+        }
+        const b = bridge();
+        if (b && b.getReceiverTelemetryJson) {
+          try {
+            const raw = b.getReceiverTelemetryJson();
+            if (raw && raw.length > 2) {
+              this.applyRxTelemetry(JSON.parse(raw));
+            }
+          } catch (_) {}
+        }
+      }, 150);
+    },
+
+    stopRxPoll() {
+      if (this.rxPollHandle) {
+        clearInterval(this.rxPollHandle);
+        this.rxPollHandle = null;
+      }
+    },
+
+    applyRxTelemetry(t) {
+      if (!t || typeof t !== "object") return;
+      this.rxTelemetry = Object.assign({}, this.rxTelemetry, t);
+      if (typeof t.volume_pct === "number" && Date.now() - this.rxLastVolTouchMs > 500) {
+        this.rxVolumePct = t.volume_pct;
+      }
+      if (typeof t.muted === "boolean") {
+        this.rxMuted = t.muted;
+      }
+      if (typeof t.ducking_enabled === "boolean") {
+        this.rxDuckingEnabled = t.ducking_enabled;
+      }
+    },
+
+    rxBarPct(db) {
+      return dbToPercent(db);
+    },
+
+    rxBarColor(db) {
+      return meterColor(db);
+    },
+
+    openReceiverPairing() {
+      if (!this.receiverRunning) {
+        this.showToast("bad", this.t("rx_start_first"));
+        return;
+      }
+      const b = bridge();
+      if (!b || !b.startReceiverPairing) return;
+      try {
+        const res = JSON.parse(b.startReceiverPairing());
+        if (res && res.ok) {
+          this.rxPairPin = res.pin || "";
+          this.rxPairUri = res.pair_uri || "";
+          this.rxPairQrSvg = res.qr_svg || "";
+          this.openDialog("rx-pair-dialog");
+        } else {
+          this.showToast("bad", (res && res.error) || this.t("rx_start_first"));
+        }
+      } catch (_) {
+        this.showToast("bad", this.t("rx_start_first"));
+      }
+    },
+
+    closeReceiverPairing() {
+      const b = bridge();
+      if (b && b.stopReceiverPairing) b.stopReceiverPairing();
+      this.closeDialog("rx-pair-dialog");
+    },
+
+    onRxVolumeInput(val) {
+      const pct = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
+      this.rxVolumePct = pct;
+      this.rxLastVolTouchMs = Date.now();
+      const b = bridge();
+      if (b && b.setReceiverVolumePct) b.setReceiverVolumePct(pct);
+    },
+
+    toggleRxMute() {
+      const next = !this.rxMuted;
+      this.rxMuted = next;
+      const b = bridge();
+      if (b && b.setReceiverMuted) b.setReceiverMuted(next);
+    },
+
+    toggleRxDucking() {
+      const next = !this.rxDuckingEnabled;
+      this.rxDuckingEnabled = next;
+      const b = bridge();
+      if (b && b.setReceiverDuckingEnabled) b.setReceiverDuckingEnabled(next);
+    },
+
+    setRxSenderTrim(senderId, val) {
+      const pct = Math.max(0, Math.min(150, parseInt(val, 10) || 0));
+      const b = bridge();
+      if (b && b.setReceiverSenderTrim) b.setReceiverSenderTrim(senderId, pct);
+    },
+
+    toggleRxSenderMute(s) {
+      const next = !s.muted;
+      s.muted = next;
+      const b = bridge();
+      if (b && b.setReceiverSenderMuted) b.setReceiverSenderMuted(s.sender_id, next);
     },
 
     togglePower() {
@@ -481,6 +666,23 @@ window.soundpipeApp = function soundpipeApp() {
     requestBatteryExemption() {
       const b = bridge();
       if (b && b.openBatteryOptimization) b.openBatteryOptimization();
+    },
+
+
+    checkForUpdate() {
+      const b = bridge();
+      if (!b || !b.checkForUpdate) return;
+      this.otaBusy = true;
+      this.otaStatus = this.t("ota_checking");
+      b.checkForUpdate();
+    },
+
+    installUpdate() {
+      const b = bridge();
+      if (!b || !b.installUpdate || !this.otaApkUrl) return;
+      this.otaInstalling = true;
+      this.otaStatus = this.t("ota_downloading");
+      b.installUpdate(this.otaApkUrl, this.otaSha256 || "");
     },
 
     openDeveloperPage() {

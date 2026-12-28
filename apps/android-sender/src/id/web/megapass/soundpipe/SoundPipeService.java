@@ -51,6 +51,10 @@ public final class SoundPipeService extends Service {
     public static final String ACTION_VOL_DOWN = "id.web.megapass.soundpipe.ACTION_VOL_DOWN";
     public static final String ACTION_TOGGLE_MUTE = "id.web.megapass.soundpipe.ACTION_TOGGLE_MUTE";
     public static final String ACTION_SET_MUTE = "id.web.megapass.soundpipe.ACTION_SET_MUTE";
+    public static final String ACTION_START_RECEIVER = "id.web.megapass.soundpipe.ACTION_START_RECEIVER";
+    public static final String ACTION_STOP_RECEIVER = "id.web.megapass.soundpipe.ACTION_STOP_RECEIVER";
+    private static final int DEFAULT_CTRL_PORT = 47100;
+    private static final int DEFAULT_MEDIA_PORT = 47101;
 
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_VOLUME_PCT = "volume_pct";
@@ -99,6 +103,13 @@ public final class SoundPipeService extends Service {
 
     private volatile long nativeHandle = 0;
     private volatile boolean streaming = false;
+    private volatile boolean receiverRunning = false;
+    private volatile long receiverHandle = 0;
+    private volatile String latestReceiverTelemetry = "{}";
+    private volatile boolean receiverDuckingEnabled = true;
+    private ReceiverAudioTrackRunner receiverRunner;
+    private DiscoveryManager receiverDiscovery;
+    private ScheduledFuture<?> receiverPollTask;
     private volatile String activePeerId = "";
     private volatile String activePeerName = "";
     private volatile String activeSourceMode = "media";
@@ -117,6 +128,11 @@ public final class SoundPipeService extends Service {
     public static boolean isRunningStreaming() {
         SoundPipeService s = activeInstance;
         return s != null && s.streaming;
+    }
+
+    public static boolean isRunningReceiver() {
+        SoundPipeService s = activeInstance;
+        return s != null && s.receiverRunning;
     }
 
     public String getActivePeerId() {
@@ -522,6 +538,18 @@ public final class SoundPipeService extends Service {
             stopEverythingAndSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_START_RECEIVER.equals(action)) {
+            startReceiverMode();
+            return START_STICKY;
+        }
+        if (ACTION_STOP_RECEIVER.equals(action)) {
+            stopReceiverMode();
+            if (!streaming) {
+                stopEverythingAndSelf();
+                return START_NOT_STICKY;
+            }
+            return START_STICKY;
+        }
         if (ACTION_SWITCH_MIC.equals(action)) {
             switchToMicWhileStreaming();
             return START_STICKY;
@@ -574,6 +602,9 @@ public final class SoundPipeService extends Service {
         if (sourceMode == null) sourceMode = "media";
         if (transportMode == null) transportMode = "lan_pcm";
 
+        if (receiverRunning) {
+            stopReceiverMode();
+        }
         JSONObject peer = peerStore.findPeer(peerId);
         if (peer == null) {
             notifyError("Select or pair a receiver first");
@@ -843,6 +874,225 @@ public final class SoundPipeService extends Service {
         return NativeBridge.nativeTriggerTestTone(h);
     }
 
+
+    public void startReceiverMode() {
+        synchronized (lock) {
+            if (receiverRunning) return;
+            // Prevent local audio self-loop: stop Sender before starting Receiver
+            if (streaming) {
+                stopCaptureAndSessionLocked(true);
+            }
+            ensureChannel();
+            String deviceName = Build.MODEL != null && !Build.MODEL.trim().isEmpty()
+                    ? Build.MODEL.trim()
+                    : "SoundPipe-Android";
+            String peersJson = peerStore != null ? peerStore.loadPeers().toString() : "[]";
+            long handle = NativeBridge.nativeStartReceiver(
+                    deviceName, peersJson, DEFAULT_CTRL_PORT, DEFAULT_MEDIA_PORT);
+            if (handle <= 0) {
+                notifyError("Failed to start Android Receiver engine");
+                return;
+            }
+            receiverHandle = handle;
+            receiverRunning = true;
+            NativeBridge.nativeReceiverSetDuckingEnabled(handle, receiverDuckingEnabled);
+
+            acquireLocks();
+            int fgsType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    : 0;
+            try {
+                Notification notif = buildReceiverNotification(deviceName);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIF_ID, notif, fgsType);
+                } else {
+                    startForeground(NOTIF_ID, notif);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Receiver startForeground warning", e);
+            }
+
+            receiverRunner = new ReceiverAudioTrackRunner(this, handle, new ReceiverEvents(this));
+            receiverRunner.start();
+            NativeBridge.nativeReceiverSetVolumeState(
+                    handle, receiverRunner.readMusicVolumePct(), receiverRunner.isMusicMuted());
+
+            receiverDiscovery = new DiscoveryManager(this, null);
+            receiverDiscovery.advertiseReceiver(deviceName, DEFAULT_CTRL_PORT, DEFAULT_MEDIA_PORT);
+
+            startReceiverPollLoop();
+        }
+        notifyStateChanged();
+    }
+
+    public void stopReceiverMode() {
+        synchronized (lock) {
+            stopReceiverModeLocked();
+            if (!streaming) {
+                releaseLocks();
+            }
+        }
+        notifyStateChanged();
+    }
+
+    private void stopReceiverModeLocked() {
+        receiverRunning = false;
+        if (receiverPollTask != null) {
+            receiverPollTask.cancel(true);
+            receiverPollTask = null;
+        }
+        if (receiverDiscovery != null) {
+            receiverDiscovery.stopAdvertising();
+            receiverDiscovery = null;
+        }
+        if (receiverRunner != null) {
+            receiverRunner.stop();
+            receiverRunner = null;
+        }
+        long handle = receiverHandle;
+        receiverHandle = 0;
+        if (handle > 0) {
+            NativeBridge.nativeStopReceiver(handle);
+        }
+        latestReceiverTelemetry = "{}";
+    }
+
+    private void startReceiverPollLoop() {
+        if (scheduler == null || scheduler.isShutdown()) return;
+        if (receiverPollTask != null) {
+            receiverPollTask.cancel(true);
+        }
+        receiverPollTask = scheduler.scheduleAtFixedRate(() -> {
+            long h = receiverHandle;
+            if (!receiverRunning || h <= 0) return;
+            try {
+                // 1. Apply remote volume/mute commands from PC Senders to Android STREAM_MUSIC
+                String volCmdJson = NativeBridge.nativeReceiverTakePendingVolumeCmd(h);
+                if (volCmdJson != null && !volCmdJson.isEmpty()) {
+                    JSONObject cmd = new JSONObject(volCmdJson);
+                    if (cmd.optBoolean("has_update", false) && receiverRunner != null) {
+                        if (!cmd.isNull("volume_pct")) {
+                            int targetVol = cmd.optInt("volume_pct", receiverRunner.readMusicVolumePct());
+                            receiverRunner.applyMusicVolumePct(targetVol);
+                        }
+                        int curVol = receiverRunner.readMusicVolumePct();
+                        boolean muted = !cmd.isNull("muted")
+                                ? cmd.optBoolean("muted", false)
+                                : receiverRunner.isMusicMuted();
+                        NativeBridge.nativeReceiverSetVolumeState(h, curVol, muted);
+                    }
+                }
+                // 2. Persist newly paired PC/phone peers into PeerStore
+                String newPeersJson = NativeBridge.nativeReceiverTakeNewPeers(h);
+                if (newPeersJson != null && newPeersJson.length() > 2 && peerStore != null) {
+                    org.json.JSONArray arr = new org.json.JSONArray(newPeersJson);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject peer = arr.optJSONObject(i);
+                        if (peer != null) {
+                            peerStore.upsertPeer(peer);
+                        }
+                    }
+                    if (arr.length() > 0) {
+                        notifyStateChanged();
+                    }
+                }
+                // 3. Refresh telemetry snapshot
+                latestReceiverTelemetry = NativeBridge.nativeReceiverTelemetry(h);
+            } catch (Exception e) {
+                Log.w(TAG, "Receiver poll warning", e);
+            }
+        }, 50, 80, TimeUnit.MILLISECONDS);
+    }
+
+    public String startReceiverPairing() {
+        long h = receiverHandle;
+        if (!receiverRunning || h <= 0) {
+            return "{\"ok\":false,\"error\":\"Receiver is not running\"}";
+        }
+        return NativeBridge.nativeReceiverStartPairing(h);
+    }
+
+    public void stopReceiverPairing() {
+        long h = receiverHandle;
+        if (h > 0) {
+            NativeBridge.nativeReceiverStopPairing(h);
+        }
+    }
+
+    public void setReceiverSenderTrim(int senderId, int trimPct) {
+        long h = receiverHandle;
+        if (h > 0) {
+            NativeBridge.nativeReceiverSetSenderTrim(h, senderId, trimPct);
+        }
+    }
+
+    public void setReceiverSenderMuted(int senderId, boolean muted) {
+        long h = receiverHandle;
+        if (h > 0) {
+            NativeBridge.nativeReceiverSetSenderMuted(h, senderId, muted);
+        }
+    }
+
+    public void setReceiverDuckingEnabled(boolean enabled) {
+        receiverDuckingEnabled = enabled;
+        long h = receiverHandle;
+        if (h > 0) {
+            NativeBridge.nativeReceiverSetDuckingEnabled(h, enabled);
+        }
+    }
+
+    public void setReceiverLocalVolumePct(int pct) {
+        int clamped = Math.max(0, Math.min(100, pct));
+        if (receiverRunner != null) {
+            receiverRunner.applyMusicVolumePct(clamped);
+        }
+        long h = receiverHandle;
+        if (h > 0) {
+            boolean muted = clamped == 0;
+            NativeBridge.nativeReceiverSetVolumeState(h, clamped, muted);
+        }
+    }
+
+    public void setReceiverLocalMuted(boolean muted) {
+        long h = receiverHandle;
+        if (h > 0) {
+            int vol = receiverRunner != null ? receiverRunner.readMusicVolumePct() : 100;
+            NativeBridge.nativeReceiverSetVolumeState(h, vol, muted);
+        }
+    }
+
+    public String latestReceiverTelemetryJson() {
+        return latestReceiverTelemetry;
+    }
+
+    private Notification buildReceiverNotification(String deviceName) {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(
+                this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Intent stopIntent = new Intent(this, SoundPipeService.class);
+        stopIntent.setAction(ACTION_STOP_RECEIVER);
+        PendingIntent stopPi = PendingIntent.getService(
+                this, 5, stopIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Notification.Builder nb = new Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_soundpipe)
+                .setContentTitle("SoundPipe Receiver")
+                .setContentText("Listening on " + deviceName + " :" + DEFAULT_CTRL_PORT)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(openPi)
+                .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            nb.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        return nb.build();
+    }
+
     public String latestTelemetryJson() {
         long h = this.nativeHandle;
         if (h == 0) {
@@ -927,6 +1177,7 @@ public final class SoundPipeService extends Service {
 
     private void stopEverythingAndSelf() {
         synchronized (lock) {
+            stopReceiverModeLocked();
             stopCaptureAndSessionLocked(true);
             releaseLocks();
         }
@@ -1070,6 +1321,7 @@ public final class SoundPipeService extends Service {
     public void onDestroy() {
         unregisterVolumeGuard();
         synchronized (lock) {
+            stopReceiverModeLocked();
             stopCaptureAndSessionLocked(true);
             releaseLocks();
         }
@@ -1156,6 +1408,32 @@ public final class SoundPipeService extends Service {
         @Override
         public void onStop() {
             service.mainHandler.post(service::stopEverythingAndSelf);
+        }
+    }
+
+    private static final class ReceiverEvents implements ReceiverAudioTrackRunner.Events {
+        private final SoundPipeService owner;
+
+        ReceiverEvents(SoundPipeService owner) {
+            this.owner = owner;
+        }
+
+        @Override
+        public void onAudioBecomingNoisy() {
+            long h = owner.receiverHandle;
+            if (h > 0 && owner.receiverRunner != null) {
+                NativeBridge.nativeReceiverSetVolumeState(
+                        h, owner.receiverRunner.readMusicVolumePct(), true);
+            }
+            owner.notifyStateChanged();
+        }
+
+        @Override
+        public void onVolumeChangedFromHardware(int volumePct, boolean muted) {
+            long h = owner.receiverHandle;
+            if (h > 0) {
+                NativeBridge.nativeReceiverSetVolumeState(h, volumePct, muted);
+            }
         }
     }
 }
