@@ -118,105 +118,129 @@
       </div>
     </main>
 
-    <main x-show="role === 'receiver'" x-cloak class="flex-1 flex flex-col items-center justify-start min-h-0 py-3 gap-4 overflow-y-auto">
-      <p class="text-[14px] font-medium text-fg2 text-center"
-         x-text="receiverRunning ? (t('rx_status_listening') + ' · :' + (rxTelemetry.control_port || 47100)) : t('rx_status_idle')"></p>
+    <main x-show="role === 'receiver'" x-cloak class="flex-1 flex flex-col min-h-0">
+      <!-- Hero Zone -->
+      <div class="flex-1 flex flex-col items-center justify-center min-h-0 py-2">
+        <h1 class="text-[22px] font-semibold tracking-tight text-fg text-center"
+            x-text="t('role_receiver')"></h1>
+        <p class="mt-1 text-[13px] text-fg2 text-center"
+           x-text="receiverRunning ? (t('rx_status_listening') + ' · :' + (rxTelemetry.control_port || 47100)) : t('rx_status_idle')"></p>
 
-      <!-- Central Receiver Start/Stop Button -->
-      <div class="relative my-2 w-[184px] h-[184px] flex items-center justify-center shrink-0">
-        <div x-show="receiverRunning" x-cloak
-             class="sp-breathe-outer absolute inset-0 rounded-full bg-powerActive pointer-events-none"></div>
-        <div x-show="receiverRunning" x-cloak
-             class="sp-breathe-inner absolute inset-3 rounded-full bg-powerActive pointer-events-none"></div>
-        <div x-show="!receiverRunning"
-             class="absolute inset-3 rounded-full bg-powerRing pointer-events-none"></div>
+        <div class="relative my-5 w-[196px] h-[196px] flex items-center justify-center shrink-0">
+          <div x-show="receiverRunning" x-cloak
+               class="sp-breathe-outer absolute inset-0 rounded-full bg-powerActive pointer-events-none"></div>
+          <div x-show="receiverRunning" x-cloak
+               class="sp-breathe-inner absolute inset-3 rounded-full bg-powerActive pointer-events-none"></div>
+          <div x-show="!receiverRunning"
+               class="absolute inset-3 rounded-full bg-powerRing pointer-events-none"></div>
 
-        <button type="button" @click="toggleReceiverPower()"
-                class="sp-power-btn relative z-10 w-[140px] h-[140px] rounded-full flex flex-col items-center justify-center gap-1.5"
-                :class="receiverRunning ? 'bg-powerActive text-powerActiveInk' : 'bg-powerIdle text-fg'">
-          <svg x-show="!receiverRunning" class="w-8 h-8 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.25a.75.75 0 0 1 .75.75v9a.75.75 0 0 1-1.5 0V3a.75.75 0 0 1 .75-.75ZM6.166 5.106a.75.75 0 0 1 0 1.06 8.25 8.25 0 1 0 11.668 0 .75.75 0 1 1 1.06-1.06c3.808 3.807 3.808 9.98 0 13.788-3.807 3.808-9.98 3.808-13.788 0-3.808-3.807-3.808-9.98 0-13.788a.75.75 0 0 1 1.06 0Z"/>
-          </svg>
-          <svg x-show="receiverRunning" x-cloak class="w-8 h-8 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill-rule="evenodd" clip-rule="evenodd" d="M4.5 7.5a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9Z"/>
-          </svg>
-          <span class="text-[15px] font-semibold tracking-tight"
-                x-text="receiverRunning ? t('btn_stop') : t('btn_start')"></span>
-        </button>
-      </div>
-
-      <!-- L/R Output Meter -->
-      <div class="w-full p-3.5 rounded-[16px] bg-tile space-y-2">
-        <div class="flex items-center justify-between text-xs text-fg2">
-          <span class="uppercase tracking-wider font-semibold" x-text="t('signal_audio')"></span>
-          <span class="font-mono text-fg3" x-text="(rxTelemetry.sender_count || 0) + ' tx · ' + (rxTelemetry.total_clipped || 0) + ' clip'"></span>
-        </div>
-        <div class="space-y-1.5">
-          <div class="h-2 rounded-full bg-elevate overflow-hidden">
-            <div class="h-full rounded-full" :style="'width:' + rxBarPct(rxTelemetry.output_rms_l) + '%; background:' + rxBarColor(rxTelemetry.output_peak_l)"></div>
-          </div>
-          <div class="h-2 rounded-full bg-elevate overflow-hidden">
-            <div class="h-full rounded-full" :style="'width:' + rxBarPct(rxTelemetry.output_rms_r) + '%; background:' + rxBarColor(rxTelemetry.output_peak_r)"></div>
-          </div>
+          <button type="button" @click="toggleReceiverPower()"
+                  class="sp-power-btn relative z-10 w-[148px] h-[148px] rounded-full flex flex-col items-center justify-center gap-1.5"
+                  :class="receiverRunning ? 'bg-powerActive text-powerActiveInk' : 'bg-powerIdle text-fg'">
+            <svg x-show="!receiverRunning" class="w-9 h-9 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.25a.75.75 0 0 1 .75.75v9a.75.75 0 0 1-1.5 0V3a.75.75 0 0 1 .75-.75ZM6.166 5.106a.75.75 0 0 1 0 1.06 8.25 8.25 0 1 0 11.668 0 .75.75 0 1 1 1.06-1.06c3.808 3.807 3.808 9.98 0 13.788-3.807 3.808-9.98 3.808-13.788 0-3.808-3.807-3.808-9.98 0-13.788a.75.75 0 0 1 1.06 0Z"/>
+            </svg>
+            <svg x-show="receiverRunning" x-cloak class="w-9 h-9 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M4.5 7.5a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9Z"/>
+            </svg>
+            <span class="text-[15px] font-semibold tracking-tight"
+                  x-text="receiverRunning ? t('btn_stop') : t('btn_start')"></span>
+          </button>
         </div>
       </div>
 
-      <!-- Action Row: Pairing PIN/QR + Auto-Duck -->
-      <div class="w-full grid grid-cols-2 gap-2">
-        <button type="button" @click="openReceiverPairing()"
-                class="sp-btn min-h-12 px-4 rounded-[14px] bg-ctaBg text-ctaInk text-[13px] font-semibold"
-                x-text="t('rx_pair_btn')"></button>
-        <button type="button" @click="toggleRxDucking()"
-                class="sp-btn min-h-12 px-3 rounded-[14px] text-[13px] font-semibold"
-                :class="rxDuckingEnabled ? 'bg-powerActive text-powerActiveInk' : 'bg-tile text-fg2'"
-                x-text="t('rx_ducking')"></button>
-      </div>
-
-      <!-- Local Phone Output Volume -->
-      <div class="w-full p-3.5 rounded-[16px] bg-tile space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs uppercase tracking-wider font-semibold text-fg2" x-text="t('rx_volume_label')"></span>
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-mono text-fg" x-text="rxMuted ? t('muted_label') : (rxVolumePct + '%')"></span>
-            <button type="button" @click="toggleRxMute()"
-                    class="sp-btn min-h-11 px-3 rounded-[12px] text-xs font-semibold"
-                    :class="rxMuted ? 'bg-powerActive text-powerActiveInk' : 'bg-elevate text-fg'"
-                    x-text="rxMuted ? t('unmute_speaker') : t('mute_speaker')"></button>
+      <!-- Bottom Thumb Dock (matches Sender visual language 1:1) -->
+      <section class="shrink-0 space-y-2.5">
+        <!-- Sleek L/R Signal Strip -->
+        <div class="rounded-[18px] bg-tile px-4 py-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-medium text-fg2" x-text="t('signal_audio')"></span>
+            <span class="font-mono text-fg3"
+                  x-text="(rxTelemetry.sender_count || 0) + ' tx · ' + (rxTelemetry.total_clipped || 0) + ' clip'"></span>
           </div>
-        </div>
-        <input type="range" min="0" max="100" step="1" class="w-full min-h-11 accent-fg"
-               :value="rxVolumePct" @input="onRxVolumeInput($event.target.value)">
-      </div>
-
-      <!-- Connected Senders List -->
-      <div class="w-full p-3.5 rounded-[16px] bg-tile space-y-2.5">
-        <div class="text-xs uppercase tracking-wider font-semibold text-fg2" x-text="t('rx_connected_senders')"></div>
-        <template x-if="!rxTelemetry.senders || rxTelemetry.senders.length === 0">
-          <p class="text-xs text-fg3" x-text="t('rx_no_senders')"></p>
-        </template>
-        <template x-for="s in (rxTelemetry.senders || [])" :key="s.sender_id">
-          <div class="p-3 rounded-[12px] bg-elevate space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-[14px] font-semibold text-fg truncate" x-text="s.name"></div>
-                <div class="text-xs text-fg3 truncate" x-text="(s.mode === 'lan_pcm' ? 'LAN PCM' : 'WAN Opus') + ' · ' + t('rx_local_gain')"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono text-fg3 w-3">L</span>
+              <div class="sp-meter-track flex-1">
+                <div class="sp-meter-fill"
+                     :style="`width:${rxBarPct(rxTelemetry.output_rms_l)}%;background:${rxBarColor(rxTelemetry.output_peak_l)}`"></div>
               </div>
-              <button type="button" @click="toggleRxSenderMute(s)"
-                      class="sp-btn min-h-11 px-3 rounded-[10px] text-xs font-semibold shrink-0"
-                      :class="s.muted ? 'bg-powerActive text-powerActiveInk' : 'bg-tile text-fg'"
-                      x-text="s.muted ? t('muted_label') : t('mute_speaker')"></button>
             </div>
-            <div class="flex items-center gap-2.5">
-              <span class="text-xs font-medium text-fg3 shrink-0">Gain</span>
-              <input type="range" min="0" max="150" step="1" class="flex-1 min-h-11 accent-fg"
-                     :aria-label="s.name + ' - ' + t('rx_local_gain')"
-                     :value="s.trim_pct" @input="setRxSenderTrim(s.sender_id, $event.target.value)">
-              <span class="text-xs font-mono tabular-nums text-fg2 w-10 text-right shrink-0" x-text="s.trim_pct + '%'"></span>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono text-fg3 w-3">R</span>
+              <div class="sp-meter-track flex-1">
+                <div class="sp-meter-fill"
+                     :style="`width:${rxBarPct(rxTelemetry.output_rms_r)}%;background:${rxBarColor(rxTelemetry.output_peak_r)}`"></div>
+              </div>
             </div>
-            <div class="text-xs text-fg3" x-text="t('rx_sender_vol_na')"></div>
           </div>
-        </template>
-      </div>
+        </div>
+
+        <!-- Unified Receiver Controls Card -->
+        <div class="rounded-[20px] bg-tile p-3 space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" @click="openReceiverPairing()"
+                    class="sp-btn min-h-11 px-3 rounded-[12px] bg-elevate text-fg text-[13px] font-semibold truncate"
+                    x-text="t('rx_pair_btn')"></button>
+            <button type="button" @click="toggleRxDucking()"
+                    class="sp-btn min-h-11 px-3 rounded-[12px] text-[13px] font-semibold truncate"
+                    :class="rxDuckingEnabled ? 'bg-ctaBg text-ctaInk' : 'bg-elevate text-fg2'"
+                    x-text="t('rx_ducking')"></button>
+          </div>
+
+          <div class="px-2 py-1.5 rounded-[12px] bg-elevate flex items-center gap-2 min-h-12">
+            <button type="button" @click="toggleRxMute()" :aria-pressed="rxMuted"
+                    :aria-label="rxMuted ? t('unmute_speaker') : t('mute_speaker')"
+                    class="sp-btn w-11 h-11 rounded-[10px] flex items-center justify-center shrink-0"
+                    :class="rxMuted ? 'bg-badBg text-badInk' : 'bg-tile text-fg'">
+              <svg x-show="!rxMuted" class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+                <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+              </svg>
+              <svg x-show="rxMuted" x-cloak class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM17.78 9.22a.75.75 0 1 0-1.06 1.06L18.44 12l-1.72 1.72a.75.75 0 1 0 1.06 1.06l1.72-1.72 1.72 1.72a.75.75 0 1 0 1.06-1.06L20.56 12l1.72-1.72a.75.75 0 1 0-1.06-1.06l-1.72 1.72-1.72-1.72Z"/>
+              </svg>
+            </button>
+            <input type="range" min="0" max="100" step="1" class="sp-slider flex-1"
+                   :class="rxMuted ? 'opacity-45' : ''"
+                   :style="`--pct:${rxVolumePct}%`"
+                   :value="rxVolumePct" @input="onRxVolumeInput($event.target.value)">
+            <span class="text-xs font-mono tabular-nums w-10 text-right pr-1.5"
+                  :class="rxMuted ? 'text-badInk font-semibold' : 'text-fg'"
+                  x-text="rxMuted ? t('muted_label') : (rxVolumePct + '%')"></span>
+          </div>
+
+          <!-- Connected Senders (shown only when active) -->
+          <template x-if="rxTelemetry.senders && rxTelemetry.senders.length > 0">
+            <div class="space-y-2 pt-1">
+              <template x-for="s in rxTelemetry.senders" :key="s.sender_id">
+                <div class="px-3 py-2.5 rounded-[12px] bg-elevate space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-[13px] font-semibold text-fg truncate" x-text="s.name"></div>
+                      <div class="text-xs text-fg3 truncate"
+                           x-text="(s.mode === 'lan_pcm' ? 'LAN PCM' : 'WAN Opus') + ' · ' + t('rx_local_gain')"></div>
+                    </div>
+                    <button type="button" @click="toggleRxSenderMute(s)"
+                            class="sp-btn min-h-11 px-3 rounded-[10px] text-xs font-semibold shrink-0"
+                            :class="s.muted ? 'bg-badBg text-badInk' : 'bg-tile text-fg'"
+                            x-text="s.muted ? t('muted_label') : t('mute_speaker')"></button>
+                  </div>
+                  <div class="flex items-center gap-2.5">
+                    <span class="text-xs font-medium text-fg3 shrink-0">Gain</span>
+                    <input type="range" min="0" max="150" step="1" class="sp-slider flex-1"
+                           :style="`--pct:${Math.round((s.trim_pct / 150) * 100)}%`"
+                           :aria-label="s.name + ' - ' + t('rx_local_gain')"
+                           :value="s.trim_pct" @input="setRxSenderTrim(s.sender_id, $event.target.value)">
+                    <span class="text-xs font-mono tabular-nums text-fg2 w-10 text-right shrink-0" x-text="s.trim_pct + '%'"></span>
+                  </div>
+                  <div class="text-xs text-fg3" x-text="t('rx_sender_vol_na')"></div>
+                </div>
+              </template>
+            </div>
+          </template>
+        </div>
+      </section>
     </main>
 
     <!-- Bottom Thumb Controls -->
