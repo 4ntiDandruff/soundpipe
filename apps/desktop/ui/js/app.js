@@ -700,14 +700,6 @@ function soundpipeApp() {
       }
     },
 
-    async setSenderTrim(senderId, trimPct) {
-      await this.invokeIpc({
-        cmd: "set_sender_trim",
-        sender_id: Number(senderId),
-        trim_pct: Number(trimPct)
-      });
-    },
-
     async toggleSenderMute(sender) {
       await this.invokeIpc({
         cmd: "set_sender_mute",

@@ -178,14 +178,13 @@ impl DaemonRuntime {
             }
             IpcRequest::SetSenderTrim {
                 sender_id,
-                trim_pct,
+                trim_pct: _,
             } => {
-                let clamped = trim_pct.min(100);
                 self.state
                     .mixer
                     .lock()
                     .expect("mixer lock poisoned")
-                    .set_trim(sender_id, f32::from(clamped) / 100.0);
+                    .set_trim(sender_id, 1.0);
                 let peer_id_opt = {
                     let guard = self.state.inner.read().await;
                     guard
@@ -197,13 +196,13 @@ impl DaemonRuntime {
                     {
                         let mut guard = self.state.inner.write().await;
                         if let Some(p) = guard.peers.iter_mut().find(|p| p.peer_id == pid) {
-                            p.trim_pct = clamped;
+                            p.trim_pct = 100;
                         }
                     }
                     let _ = self.state.save_peers().await;
                 }
                 IpcResponse::Ok {
-                    message: format!("trim set to {clamped}%"),
+                    message: "trim fixed at 100%".into(),
                 }
             }
             IpcRequest::SetSenderMute { sender_id, muted } => {

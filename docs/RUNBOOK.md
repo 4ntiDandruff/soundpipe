@@ -69,7 +69,7 @@ adb -s <PHONE_IP>:5555 shell dumpsys package id.web.megapass.soundpipe | grep -i
 
 ## Gejala Umum & Penanganan
 
-- **Slider peer di Receiver `100%` padahal volume pengirim `70%`** -> Cek label kartu peer -> Perilaku normal: slider peer adalah **gain input lokal penerima (`trim_pct`)**, sedangkan volume sink OS pengirim tidak dikirim.
+- **Kartu sender di Receiver tidak punya slider gain** -> Perilaku normal: gain input sender dikunci 100% (`trim_pct`), sedangkan volume sink OS pengirim tidak dikirim.
 - **Volume di pengirim Linux kecil atau EasyEffects membajak output** -> Cek `soundpipe-ctl gain-guard` -> Jalankan `soundpipe-ctl gain-guard fix bypass_easyeffects` dan `soundpipe-ctl gain-guard fix unmute_sender`.
 - **Output tetap bisu setelah Panic Mute** -> Tekan `Ctrl+Alt+M` di Desktop, klik Unmute di notifikasi Android, atau jalankan `soundpipe-ctl mute-output off` (atau `soundpipe-ctl volume <1-100>`).
 - **Bluetooth turun ke profil HFP (`msbc`) setelah restart WirePlumber** -> Cek `pw-dump | grep -iE "api.bluez5.(profile|codec)"` -> Jalankan `bluetoothctl disconnect <BT_MAC> && sleep 2 && bluetoothctl connect <BT_MAC>`, lalu `soundpipe-ctl bt-sbc-xq <BLUEZ_CARD_NAME>`.
@@ -104,7 +104,7 @@ python3 -c 'import json, stat, tomllib, pathlib; d = pathlib.Path.home() / ".con
 
 ## Batas Sadar (Known Limits)
 
-- **Volume Sink Pengirim Tidak Dikirim**: UI Receiver menampilkan gain input lokal (`trim_pct`) per kanal pengirim dan tidak membaca volume sink PipeWire/WASAPI milik pengirim.
+- **Volume Sink Pengirim Tidak Dikirim**: Gain input sender dikunci 100% (`trim_pct`) dan Receiver tidak membaca volume sink PipeWire/WASAPI milik pengirim.
 - **Gelombang B Android Receiver Belum di `main`**: Branch `feat/wave-b-v0.5.0-android-receiver` sudah lulus tes Rust + build APK, tetapi masih menunggu uji instalasi ADB dan pengukuran latensi fisik di perangkat Android sebelum merge.
 - **Aplikasi Android Ber-DRM**: Aplikasi dengan bendera `ALLOW_CAPTURE_BY_NONE` menghasilkan audio hening pada `AudioPlaybackCapture` sesuai aturan OS Android.
 - **Kontrol Volume Android Tanpa Accessibility**: Saat berada di aplikasi media lain, tombol volume fisik dikuasai OS untuk aplikasi tersebut; gunakan tombol notifikasi `MediaStyle`/lockscreen atau slider app/PC.
