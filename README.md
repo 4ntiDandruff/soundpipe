@@ -19,7 +19,7 @@ Alat streaming audio lintas perangkat untuk menyalurkan suara desktop Linux, Win
 - **Keamanan & Pairing Offline**: PIN 6 digit sekali pakai (SPAKE2 Ed25519) atau pindai QR SVG offline (`qrcodegen` + Camera2/`rqrr`), PSK 256-bit (`peers.json` + `.bak` atomik izin `0600`), dan enkripsi UDP ChaCha20-Poly1305 AEAD.
 - **Panic Mute & Auto-Ducking Mic**: Mute darurat 2-arah dengan ramp `5 ms` anti-pop (hotkey `Ctrl+Alt+M` di Desktop, `soundpipe-ctl mute-output <on|off|toggle>` di CLI) yang menjaga level volume sebelumnya, serta auto-ducking `-12 dB` saat kanal mikrofon aktif.
 - **Kontrol Volume & Mixer Jelas**: Volume speaker output penerima tersinkronisasi 2-arah antar node. Gain input setiap sender dikunci 100% (tanpa slider gain lokal di UI) sehingga mixer tidak menurunkan level audio pengirim.
-- **Android Sender/Receiver Ramah M-Banking**: APK `arm64-v8a` (`versionCode=11`, minSdk 29 / targetSdk 34) dengan mode Sender + Receiver ganda, gain sender dikunci 100%, OTA checker SHA-256, tanpa izin `BIND_ACCESSIBILITY_SERVICE`, Foreground Service `MediaStyle` dengan kontrol `-5%`/`+5%`/mute di notifikasi dan lockscreen.
+- **Android Sender/Receiver Ramah M-Banking**: APK `arm64-v8a` (`versionCode=12`, minSdk 29 / targetSdk 34) dengan mode Sender + Receiver ganda, gain sender dikunci 100%, OTA checker SHA-256, tanpa izin `BIND_ACCESSIBILITY_SERVICE`, Foreground Service `MediaStyle` dengan kontrol `-5%`/`+5%`/mute di notifikasi dan lockscreen.
 
 ## Stack & Struktur
 
