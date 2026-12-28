@@ -105,9 +105,9 @@ impl DaemonRuntime {
         let peer_clone = peer.clone();
 
         let task = tokio::spawn(async move {
-            let pw_guard = pw_handle;
+            let _pw_guard = pw_handle;
             #[cfg(target_os = "linux")]
-            let _local_pw_task = pw_guard.take_local_volume_rx().map(|mut rx| {
+            let _local_pw_task = _pw_guard.take_local_volume_rx().map(|mut rx| {
                 let st_local = st.clone();
                 let tx_v = local_vol_tx_bg.clone();
                 let tx_m = local_mute_tx_bg.clone();
@@ -166,7 +166,7 @@ impl DaemonRuntime {
                 };
 
                 #[cfg(target_os = "linux")]
-                let pw_vol_tx = pw_guard.vol_cmd_sender();
+                let pw_vol_tx = _pw_guard.vol_cmd_sender();
                 if let Some((v, m)) = ctrl.server_output_state() {
                     st.publish_output_volume(v).await;
                     st.publish_output_mute(m).await;
