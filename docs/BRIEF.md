@@ -1,6 +1,6 @@
 # SoundPipe - Brief Operasional Proyek
 
-Dokumen kerja ringkas berbasis kode aktual (`v0.3.0`), riwayat git, dan runtime mesin nyata.
+Dokumen kerja ringkas berbasis kode aktual (`v0.4.0` + perbaikan label `31af073`), riwayat git, dan runtime mesin nyata.
 
 ## Masalah Nyata & Pengguna
 
@@ -10,35 +10,30 @@ Dokumen kerja ringkas berbasis kode aktual (`v0.3.0`), riwayat git, dan runtime 
 ## Lingkup (In Scope)
 
 - **Linux Daemon (`soundpiped`)**: Layanan `systemd --user` headless dengan stream native PipeWire (`soundpipe_out` sebagai `Audio/Sink` dan `soundpipe_rx` sebagai `Stream/Output/Audio`), TCP control (`47100`), UDP media (`47101`), dan mDNS `_soundpipe._tcp.`.
-- **Windows 10/11 Backend (`soundpiped.exe`)**: Backend WASAPI native tanpa driver virtual pihak ketiga (Process Loopback Sender + auto-mute speaker lokal, event-driven WASAPI Render Receiver dengan `AUTOCONVERTPCM`, `IAudioEndpointVolume` 2-arah, MMCSS `Pro Audio`, dan IPC Windows Named Pipe `\\.\pipe\soundpipe-<user>`), dibungkus installer NSIS (`SoundPipe_0.3.0_x64-setup.exe`, `3.1 MB`) plus bundel headless `.zip` (`1.9 MB`).
-- **CLI Lintas OS (`soundpipe-ctl`)**: Kendali penuh via Unix socket (Linux) atau Named Pipe (Windows) - status, pairing, connect/disconnect, volume 2-arah, trim/mute, Gain-Guard, dan test-tone.
-- **Desktop GUI (`soundpipe`)**: Shell Tauri v2 tipis + Tailwind v4 Standalone + Alpine.js vendor lokal (Hero-First `560x680` tanpa scroll, Dark OLED & Light, EN/ID, system tray, autostart `--minimized`, tab non-destruktif, kontrol volume speaker 2-arah di tab Sender maupun Receiver).
-- **Android Sender Ramah M-Banking (`id.web.megapass.soundpipe`)**: APK Zero-Gradle (`arm64-v8a`, `1.8 MB`, `versionCode=6`), WebView UI lokal dengan haptics `VibratorManager`, Foreground Service `MediaStyle` anti-kill (`Media` auto-mute speaker HP via `AudioPlaybackCapture` & `Mic` via `AudioRecord`), tombol `-5%`/`+5%` di notifikasi/lockscreen, tanpa izin `BIND_ACCESSIBILITY_SERVICE`, dan core Rust JNI + static `libopus.a`.
-- **Keamanan, Ketahanan, QoS & DSP**: Pairing PIN 6 digit sekali pakai (SPAKE2 Ed25519), PSK 256-bit (`peers.json` & `.bak` atomik izin `0600`), enkripsi UDP ChaCha20-Poly1305 AEAD, UDP socket buffer `512 KiB` + DSCP EF (`0xB8`), profil `LAN PCM` (5 ms) & `Tailscale Opus` (10 ms, In-Band FEC + PLC), auto-reconnect event-driven saat idle, test chime studio `-18 dBFS`, mixer multi-sender dengan slew de-click 5 ms dan brickwall limiter `-0.5 dBFS`, sinkronisasi volume speaker 2-arah lintas node, serta Gain-Guard + WirePlumber anti-suspend.
+- **Windows 10/11 Backend (`soundpiped.exe`)**: Backend WASAPI native tanpa driver virtual pihak ketiga (Process Loopback Sender + auto-mute speaker lokal, event-driven WASAPI Render Receiver dengan `AUTOCONVERTPCM`, `IAudioEndpointVolume` 2-arah, MMCSS `Pro Audio`, dan IPC Windows Named Pipe `\\.\pipe\soundpipe-<user>`), dibungkus installer NSIS dan bundel headless `.zip` lewat CI `windows-latest`.
+- **CLI Lintas OS (`soundpipe-ctl`)**: Kendali penuh via Unix socket (Linux) atau Named Pipe (Windows) - status, pairing, connect/disconnect, volume 2-arah, `mute-output <on|off|toggle>`, trim/mute per sender, Gain-Guard, dan test-tone.
+- **Desktop GUI (`soundpipe`)**: Shell Tauri v2 tipis + Tailwind v4 Standalone + Alpine.js vendor lokal (Hero-First `560x680` tanpa scroll, Dark OLED & Light, EN/ID, system tray, autostart `--minimized`, tab non-destruktif, kontrol volume & Panic Mute 2-arah + hotkey `Ctrl+Alt+M`, toggle auto-ducking mic, QR pairing SVG offline, dan label eksplisit `Gain input lokal penerima` pada slider peer).
+- **Android Sender Ramah M-Banking (`id.web.megapass.soundpipe`)**: APK Zero-Gradle (`arm64-v8a`, `versionCode=7`, `0.4.0`), WebView UI lokal dengan haptics `VibratorManager`, Foreground Service `MediaStyle` anti-kill (`Media` auto-mute speaker HP via `AudioPlaybackCapture` & `Mic` via `AudioRecord` dengan bendera `is_mic`), pemindai QR offline Camera2 + `rqrr`, kontrol `-5%`/`+5%`/mute di notifikasi/lockscreen, tanpa izin `BIND_ACCESSIBILITY_SERVICE`, dan core Rust JNI + static `libopus.a`.
+- **Keamanan, Ketahanan, QoS & DSP**: Pairing PIN 6 digit sekali pakai (SPAKE2 Ed25519) + QR offline (`soundpipe://pair?...`), PSK 256-bit (`peers.json` & `.bak` atomik izin `0600`), enkripsi UDP ChaCha20-Poly1305 AEAD, UDP socket buffer `512 KiB` + DSCP EF (`0xB8`), profil `LAN PCM` (5 ms) & `Tailscale Opus` (10 ms, In-Band FEC + PLC), auto-reconnect event-driven saat idle, test chime studio `-18 dBFS`, mixer multi-sender dengan slew de-click/panic-mute 5 ms, auto-ducking mic `-12 dB` (hold `700 ms`), brickwall limiter `-0.5 dBFS`, sinkronisasi volume & mute speaker 2-arah lintas node, serta Gain-Guard + WirePlumber anti-suspend.
 
 ## Bukan Lingkup (Out of Scope)
 
-- Peran Receiver pada aplikasi Android.
+- Peran Receiver pada aplikasi Android di branch `main`/`v0.4.0` (implementasi Gelombang B `v0.5.0` terpisah di branch `feat/wave-b-v0.5.0-android-receiver` dan belum di-merge).
 - Dukungan Windows 7 / 32-bit dan driver kernel audio virtual pihak ketiga (seperti VB-Cable).
+- Transmisi balik volume sink PipeWire/WASAPI pengirim ke UI penerima (slider peer di penerima murni `trim_pct` lokal).
 - Izin `BIND_ACCESSIBILITY_SERVICE` pada Android Sender (dihapus demi kompatibilitas aplikasi m-banking/e-wallet).
-- Runtime Electron, Node.js, Gradle, Kotlin stdlib, AndroidX, atau ketergantungan `libroc`.
-- Mem-bypass proteksi DRM Android (`ALLOW_CAPTURE_BY_NONE` tetap menghasilkan hening sesuai kebijakan OS).
+- Runtime Electron, Node.js, Gradle, atau AndroidX.
 
 ## Batasan Keras
 
-- Format audio baku `48000 Hz` stereo; paket `LAN PCM` maks `<= 1028 B` agar aman dalam MTU Tailscale `1280 B`.
-- Jejak memori daemon Linux terukur `~8.2-16.4 MB` RSS (`MemoryLow=32M`, `OOMScoreAdjust=100`, `OOMPolicy=continue`).
-- Seluruh UI 100% borderless solid matte, target sentuh `>= 44x44 px`, nol CDN eksternal, dan bebas kebocoran OPSEC.
-
-## Asumsi Belum Terverifikasi
-
-- Uji dengar audio fisik WASAPI, perilaku auto-mute speaker fisik lokal saat Process Loopback, dan eksekusi installer NSIS `SoundPipe_0.3.0_x64-setup.exe` pada mesin Windows 10/11 fisik belum dijalankan (kompilasi MSVC, `41/41` tes otomatis, Clippy, dan build NSIS sudah lolos di GitHub Actions `windows-latest`).
-- Ketahanan streaming Android Sender durasi panjang (>8 jam nonstop) di jaringan seluler WAN/4G berfluktuasi belum diuji lapangan (uji live terverifikasi pada LAN Wi-Fi dan mesh Tailscale lokal).
+- Latensi target rendah pada profil `LAN PCM` (`5 ms`) dan `Tailscale Opus` (`10 ms`).
+- Nol klip digital (`0` clips) pada dua atau lebih pengirim skala penuh.
+- Kepatuhan UI solid matte borderless tanpa `box-shadow`, `backdrop-filter`, atau aset CDN.
+- Berkas rahasia (`peers.json` dan `peers.json.bak`) wajib berizin `0600` di Linux.
 
 ## Kriteria Hijau Manual Operator
 
-- Uji studio chime L -> R -> Stereo (`-18 dBFS`) dari PC Linux dan ponsel Android terdengar hangat, bersih, seimbang, dan tanpa "jeduk" pada speaker Bluetooth penerima.
-- Pengiriman audio bersamaan dari PC Linux dan ponsel Android terdengar mulus tanpa distorsi (`clips=0`).
-- Perubahan volume dari slider/CLI Linux Sender, tombol fisik/slider/notifikasi Android, maupun Receiver tersinkronisasi 2-arah secara real-time di seluruh node aktif.
-- Streaming dari Android tetap berjalan mulus saat layar dimatikan tanpa mengaktifkan layanan Accessibility (aplikasi m-banking tetap berjalan normal).
-- Setelah reboot penuh atau restart layanan di node Penerima (bahkan saat Pengirim hening), `soundpiped.service` otomatis aktif dan tersambung ulang tanpa intervensi manual.
+- `hizam` Sender + `Michael` Receiver: pairing PIN atau QR offline berhasil, audio `LAN PCM` dan `Tailscale Opus` jernih tanpa pop, dan `Ctrl+Alt+M` / `soundpipe-ctl mute-output toggle` membisukan serta mengembalikan level volume semula di kedua sisi.
+- Mic auto-ducking menurunkan musik saat mic aktif dan kembali normal sesudah jeda.
+- Label kartu peer pada Receiver tampil jelas `Gain input lokal penerima` + `Volume pengirim tidak dikirim`.
+- Android Sender terpasang (`versionCode=7`), tanpa izin Accessibility, dan tetap mengalirkan audio saat layar terkunci.
