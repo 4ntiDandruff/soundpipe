@@ -216,7 +216,7 @@
               <template x-for="s in rxTelemetry.senders" :key="s.sender_id">
                 <div class="px-3 py-2.5 rounded-[12px] bg-elevate flex items-baseline justify-between gap-3 min-w-0">
                   <div class="text-[13px] font-semibold text-fg leading-snug break-words min-w-0 flex-1" x-text="s.name"></div>
-                  <div class="text-xs text-fg3 shrink-0" x-text="s.mode === 'lan_pcm' ? 'LAN PCM' : 'WAN Opus'"></div>
+                  <div class="w-16 text-right text-xs text-fg3 shrink-0" x-text="s.mode === 'lan_pcm' ? 'LAN PCM' : 'WAN Opus'"></div>
                 </div>
               </template>
             </div>
