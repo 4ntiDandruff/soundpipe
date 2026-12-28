@@ -402,7 +402,7 @@ window.soundpipeApp = function soundpipeApp() {
             }
           } catch (_) {}
         }
-      }, 150);
+      }, 16);
     },
 
     stopRxPoll() {

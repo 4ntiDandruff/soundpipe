@@ -323,16 +323,14 @@ impl SenderEngine {
                         break;
                     }
                     total_sent = total_sent.wrapping_add(1);
-                    if total_sent.is_multiple_of(4) {
-                        let lv = meter.process_interleaved(&chunk);
-                        if let Ok(mut t) = telem_bg.lock() {
-                            t.rms_l_db = lv.rms_l_db;
-                            t.rms_r_db = lv.rms_r_db;
-                            t.peak_l_db = lv.peak_l_db;
-                            t.peak_r_db = lv.peak_r_db;
-                            t.clipped_samples = meter.total_clipped;
-                            t.frames_sent = total_sent;
-                        }
+                    let lv = meter.process_interleaved(&chunk);
+                    if let Ok(mut t) = telem_bg.lock() {
+                        t.rms_l_db = lv.rms_l_db;
+                        t.rms_r_db = lv.rms_r_db;
+                        t.peak_l_db = lv.peak_l_db;
+                        t.peak_r_db = lv.peak_r_db;
+                        t.clipped_samples = meter.total_clipped;
+                        t.frames_sent = total_sent;
                     }
                 }
                 sess.shutdown();

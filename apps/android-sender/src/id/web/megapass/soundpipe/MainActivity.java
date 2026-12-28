@@ -565,7 +565,7 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
         public void run() {
             if (!active) return;
             host.onTelemetry(NativeBridge.nativeGetTelemetryJson(0));
-            host.mainHandler.postDelayed(this, 50L);
+            host.mainHandler.postDelayed(this, 16L);
         }
     }
 

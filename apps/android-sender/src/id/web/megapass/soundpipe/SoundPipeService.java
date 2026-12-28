@@ -1001,7 +1001,7 @@ public final class SoundPipeService extends Service {
             } catch (Exception e) {
                 Log.w(TAG, "Receiver poll warning", e);
             }
-        }, 50, 80, TimeUnit.MILLISECONDS);
+        }, 16, 16, TimeUnit.MILLISECONDS);
     }
 
     public String startReceiverPairing() {
@@ -1127,8 +1127,8 @@ public final class SoundPipeService extends Service {
                                 }
                             }
                         },
-                        50,
-                        50,
+                        16,
+                        16,
                         TimeUnit.MILLISECONDS);
     }
 

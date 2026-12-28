@@ -11,7 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - PipeWire sender uses null-sink monitor with `monitor.channel-volumes=false` so captured PCM stays bit-exact unity while KDE/panel volume and mute stay 2-way synced, with a 600 ms anti-echo guard suppressing stale remote volume echoes.
-- Android APK bumped to `versionCode=13`; zero control port falls back to default `47100` on daemon and Android clients.
+- Android APK bumped to `versionCode=14`; zero control port falls back to default `47100` on daemon and Android clients.
+- Audio signal meters are now real-time: daemon telemetry broadcasts at ~60 Hz (16 ms), sender meters process every PCM block, Android sender/receiver telemetry loops poll every 16 ms, and the 75 ms CSS width transition is removed. Android receiver L/R bars now use live output peak instead of RMS.
 
 ### Fixed
 - Peer `control_port=0` from pairing is treated as default `47100` in daemon `resolve_host_port` and Android `parse_host_port`; pairing server stores `DEFAULT_CONTROL_PORT`.

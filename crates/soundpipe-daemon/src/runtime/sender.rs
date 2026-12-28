@@ -254,7 +254,6 @@ impl DaemonRuntime {
                     };
                 }
 
-                let mut frame_counter = 0u32;
                 let frame_dur = Duration::from_millis(if frame_samples <= 240 { 5 } else { 10 });
                 let mut idle_pace = tokio::time::interval(frame_dur);
                 idle_pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -395,16 +394,13 @@ impl DaemonRuntime {
                         guard.sender_telemetry.connected = false;
                         break;
                     }
-                    frame_counter = frame_counter.wrapping_add(1);
-                    if frame_counter.is_multiple_of(4) {
-                        let lv = meter.process_interleaved(&chunk);
-                        let mut guard = st.inner.write().await;
-                        guard.sender_telemetry.mixer_rms_l_db = lv.rms_l_db;
-                        guard.sender_telemetry.mixer_rms_r_db = lv.rms_r_db;
-                        guard.sender_telemetry.mixer_peak_l_db = lv.peak_l_db;
-                        guard.sender_telemetry.mixer_peak_r_db = lv.peak_r_db;
-                        guard.sender_telemetry.clipped_samples = meter.total_clipped;
-                    }
+                    let lv = meter.process_interleaved(&chunk);
+                    let mut guard = st.inner.write().await;
+                    guard.sender_telemetry.mixer_rms_l_db = lv.rms_l_db;
+                    guard.sender_telemetry.mixer_rms_r_db = lv.rms_r_db;
+                    guard.sender_telemetry.mixer_peak_l_db = lv.peak_l_db;
+                    guard.sender_telemetry.mixer_peak_r_db = lv.peak_r_db;
+                    guard.sender_telemetry.clipped_samples = meter.total_clipped;
                 }
                 vol_in_task.abort();
                 vol_out_task.abort();

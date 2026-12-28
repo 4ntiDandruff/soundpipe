@@ -13,7 +13,7 @@ use crate::runtime::DaemonRuntime;
 use crate::DaemonError;
 
 const MAX_IPC_LINE_BYTES: usize = 65_536;
-const TELEMETRY_INTERVAL: Duration = Duration::from_millis(66); // ~15 Hz
+const TELEMETRY_INTERVAL: Duration = Duration::from_millis(16); // ~60 Hz real-time meters
 
 struct SubscriberGuard {
     count: Arc<AtomicUsize>,
@@ -56,7 +56,7 @@ impl IpcServerHandle {
         let sub_notify = Arc::new(Notify::new());
         let (tel_tx, _) = broadcast::channel::<String>(32);
 
-        // On-demand 15 Hz telemetry broadcaster: 0% idle CPU when subscriber count == 0
+        // On-demand 60 Hz telemetry broadcaster: 0% idle CPU when subscriber count == 0
         let tel_runtime = runtime.clone();
         let tel_subs = sub_count.clone();
         let tel_ticks = ticks_emitted.clone();
