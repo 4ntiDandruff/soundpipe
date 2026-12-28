@@ -700,14 +700,6 @@ function soundpipeApp() {
       }
     },
 
-    async toggleSenderMute(sender) {
-      await this.invokeIpc({
-        cmd: "set_sender_mute",
-        sender_id: Number(sender.sender_id),
-        muted: !sender.muted
-      });
-    },
-
     openPairDialog(prefillAddr) {
       this.closeDropdowns();
       this.closeSettingsDialog();

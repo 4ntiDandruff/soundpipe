@@ -215,15 +215,9 @@
             <div class="space-y-2 pt-1">
               <template x-for="s in rxTelemetry.senders" :key="s.sender_id">
                 <div class="px-3 py-2.5 rounded-[12px] bg-elevate space-y-1.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <div class="min-w-0">
-                      <div class="text-[13px] font-semibold text-fg leading-snug break-words" x-text="s.name"></div>
-                      <div class="text-xs text-fg3" x-text="s.mode === 'lan_pcm' ? 'LAN PCM' : 'WAN Opus'"></div>
-                    </div>
-                    <button type="button" @click="toggleRxSenderMute(s)"
-                            class="sp-btn min-h-11 px-3 rounded-[10px] text-xs font-semibold shrink-0"
-                            :class="s.muted ? 'bg-badBg text-badInk' : 'bg-tile text-fg'"
-                            x-text="s.muted ? t('muted_label') : t('mute_speaker')"></button>
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-semibold text-fg leading-snug break-words" x-text="s.name"></div>
+                    <div class="text-xs text-fg3" x-text="s.mode === 'lan_pcm' ? 'LAN PCM' : 'WAN Opus'"></div>
                   </div>
                 </div>
               </template>

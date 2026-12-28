@@ -484,13 +484,6 @@ window.soundpipeApp = function soundpipeApp() {
       if (b && b.setReceiverDuckingEnabled) b.setReceiverDuckingEnabled(next);
     },
 
-    toggleRxSenderMute(s) {
-      const next = !s.muted;
-      s.muted = next;
-      const b = bridge();
-      if (b && b.setReceiverSenderMuted) b.setReceiverSenderMuted(s.sender_id, next);
-    },
-
     togglePower() {
       const b = bridge();
       if (this.streaming) {
