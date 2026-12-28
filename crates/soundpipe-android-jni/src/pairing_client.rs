@@ -33,7 +33,10 @@ pub fn parse_host_port(raw: &str) -> Result<SocketAddr, String> {
         format!("{trimmed}:{DEFAULT_CONTROL_PORT}")
     };
 
-    if let Ok(sock) = candidate.parse::<SocketAddr>() {
+    if let Ok(mut sock) = candidate.parse::<SocketAddr>() {
+        if sock.port() == 0 {
+            sock.set_port(DEFAULT_CONTROL_PORT);
+        }
         return Ok(sock);
     }
 
@@ -42,12 +45,16 @@ pub fn parse_host_port(raw: &str) -> Result<SocketAddr, String> {
         .map_err(|e| format!("Invalid host {trimmed}: {e}"))?
         .collect();
 
-    addrs
+    let mut resolved = addrs
         .iter()
         .copied()
         .find(SocketAddr::is_ipv4)
         .or_else(|| addrs.first().copied())
-        .ok_or_else(|| format!("Could not resolve host {trimmed}"))
+        .ok_or_else(|| format!("Could not resolve host {trimmed}"))?;
+    if resolved.port() == 0 {
+        resolved.set_port(DEFAULT_CONTROL_PORT);
+    }
+    Ok(resolved)
 }
 
 pub fn parse_transport_mode(raw: &str) -> TransportMode {
@@ -231,6 +238,8 @@ mod tests {
         assert_eq!(a.to_string(), "192.0.2.10:47100");
 
         let b = parse_host_port("192.0.2.10:48000").expect("ipv4 custom port");
+        let z = parse_host_port("192.0.2.10:0").expect("ipv4 zero port defaults");
+        assert_eq!(z.to_string(), "192.0.2.10:47100");
         assert_eq!(b.to_string(), "192.0.2.10:48000");
 
         let c = parse_host_port("[::1]:47100").expect("ipv6 bracketed");
