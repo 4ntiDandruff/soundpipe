@@ -3,7 +3,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pipewire as pw;
 use pw::spa;
@@ -117,10 +117,27 @@ struct SenderCallbackState {
     tx: mpsc::Sender<Vec<f32>>,
 }
 
+const LOCAL_ECHO_SUPPRESS_MS: u64 = 600;
+
+pub(crate) fn should_apply_remote_state(
+    seeded: bool,
+    last_local_change: Option<Instant>,
+    now: Instant,
+) -> bool {
+    if !seeded {
+        return true;
+    }
+    match last_local_change {
+        Some(t) => now.saturating_duration_since(t) >= Duration::from_millis(LOCAL_ECHO_SUPPRESS_MS),
+        None => true,
+    }
+}
+
 struct SyncState {
     applied_vol: Option<u8>,
     applied_mute: Option<bool>,
     seeded: bool,
+    last_local_change: Option<Instant>,
 }
 
 pub struct PwSenderHandle {
@@ -164,6 +181,7 @@ impl PwSenderHandle {
             applied_vol: None,
             applied_mute: None,
             seeded: false,
+            last_local_change: None,
         }));
         let stop_flag = Arc::new(AtomicBool::new(false));
         let sub_child: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
@@ -265,12 +283,21 @@ impl PwSenderHandle {
 
                     let _vol_attached = vol_cmd_rx.attach(mainloop.loop_(), move |(vol_pct, muted)| {
                         let clamped = vol_pct.min(100);
-                        if let Ok(mut st) = sync_for_cmd.lock() {
-                            st.applied_vol = Some(clamped);
-                            st.applied_mute = Some(muted);
-                            st.seeded = true;
+                        let should_apply = if let Ok(mut st) = sync_for_cmd.lock() {
+                            if !should_apply_remote_state(st.seeded, st.last_local_change, Instant::now()) {
+                                false
+                            } else {
+                                st.applied_vol = Some(clamped);
+                                st.applied_mute = Some(muted);
+                                st.seeded = true;
+                                true
+                            }
+                        } else {
+                            false
+                        };
+                        if should_apply {
+                            apply_wpctl_volume_and_mute(&sink_id_str, clamped, muted);
                         }
-                        apply_wpctl_volume_and_mute(&sink_id_str, clamped, muted);
                     });
 
                     let _ = ready_tx.send(Ok(()));
@@ -348,6 +375,9 @@ impl PwSenderHandle {
                         }
                     }
                     if send_vol.is_some() || send_mute.is_some() {
+                        if let Ok(mut st) = watch_sync.lock() {
+                            st.last_local_change = Some(Instant::now());
+                        }
                         let _ = local_vol_tx.try_send((send_vol, send_mute));
                     }
                 }
@@ -554,5 +584,18 @@ mod tests {
         assert_eq!(parse_wpctl_volume_line("Volume: 0.72 [MUTED]\n"), Some((72, true)));
         assert_eq!(parse_wpctl_volume_line("Volume: 1.00"), Some((100, false)));
         assert_eq!(parse_wpctl_volume_line("invalid"), None);
+    }
+
+    #[test]
+    fn test_echo_suppress_window() {
+        let t0 = Instant::now();
+        // Initial unseeded remote state must always apply
+        assert!(should_apply_remote_state(false, Some(t0), t0));
+        // Stale echo during active local scroll must be suppressed
+        assert!(!should_apply_remote_state(true, Some(t0), t0 + Duration::from_millis(120)));
+        assert!(!should_apply_remote_state(true, Some(t0), t0 + Duration::from_millis(599)));
+        // Legitimate remote update after window must apply
+        assert!(should_apply_remote_state(true, Some(t0), t0 + Duration::from_millis(600)));
+        assert!(should_apply_remote_state(true, None, t0));
     }
 }
