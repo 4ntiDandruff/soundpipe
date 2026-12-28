@@ -74,7 +74,7 @@
   </div>
 
   <!-- Centered Hero Stage -->
-  <main class="flex-1 w-full max-w-xl mx-auto px-6 pb-4 pt-1 flex flex-col items-center justify-between gap-2">
+  <main class="flex-1 min-h-0 overflow-y-auto w-full max-w-xl mx-auto px-6 pb-4 pt-1 flex flex-col items-center justify-between gap-2">
 
     <!-- Dominant Role Switcher + Giant Identity Headline -->
     <section class="w-full flex flex-col items-center text-center space-y-2">
@@ -102,16 +102,16 @@
     </section>
 
     <!-- Central Circular Start / Stop Button with Translucent Breathing Green Halo -->
-    <section class="relative w-44 h-44 flex items-center justify-center shrink-0">
+    <section class="relative w-36 h-36 flex items-center justify-center shrink-0">
       <div x-show="isActive()" x-cloak
            class="sp-breathe-outer pointer-events-none absolute inset-0 rounded-full bg-powerActive"></div>
 
-      <div class="sp-audio-ring pointer-events-none absolute w-36 h-36 rounded-full"
+      <div class="sp-audio-ring pointer-events-none absolute w-32 h-32 rounded-full"
            :class="isActive() ? 'sp-breathe-inner bg-powerActive' : 'bg-powerRing'"
            :style="isActive() && audioSignalActive() ? { transform: 'scale(' + audioRingScale() + ')' } : {}"></div>
 
       <button type="button" @click="onPowerButtonClick()" :disabled="busy"
-              class="sp-power-btn relative z-10 w-32 h-32 rounded-full flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+              class="sp-power-btn relative z-10 w-28 h-28 rounded-full flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
               :class="isActive() ? 'bg-powerActive text-powerActiveInk' : 'bg-powerIdle text-fg hover:bg-elevateHi'">
         <!-- Play / Power Icon when Stopped -->
         <svg x-show="!isActive()" class="w-10 h-10 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -364,27 +364,26 @@
         <!-- Compact Connected Senders Mixer (Only shown when senders are active) -->
         <div x-show="telemetry.senders.length > 0" x-cloak class="space-y-2">
           <template x-for="s in telemetry.senders" :key="s.sender_id">
-            <div class="px-3.5 py-2.5 rounded-[16px] bg-tile space-y-1.5">
+            <div class="px-3.5 py-2 rounded-[16px] bg-tile space-y-1" :title="t('peer_sender_vol_na')">
               <div class="flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-[13px] font-semibold text-fg truncate" x-text="s.name"></div>
-                  <div class="text-xs text-fg3 truncate"
-                       x-text="(s.mode === 'lan_pcm' ? 'LAN PCM' : 'Opus') + ' · ' + t('peer_local_gain')"></div>
+                <div class="min-w-0 flex items-baseline gap-2">
+                  <span class="text-[13px] font-semibold text-fg truncate" x-text="s.name"></span>
+                  <span class="text-xs text-fg3 truncate"
+                        x-text="(s.mode === 'lan_pcm' ? 'LAN PCM' : 'Opus') + ' · ' + t('peer_local_gain')"></span>
                 </div>
                 <button type="button" @click="toggleSenderMute(s)"
-                        class="sp-btn min-h-11 px-3 rounded-[10px] text-xs font-semibold shrink-0"
+                        class="sp-btn min-h-9 px-3 rounded-[10px] text-xs font-semibold shrink-0"
                         :class="s.muted ? 'bg-badBg text-badInk' : 'bg-elevate text-fg'"
                         x-text="s.muted ? t('unmute') : t('mute')"></button>
               </div>
               <div class="flex items-center gap-2.5">
                 <span class="text-xs font-medium text-fg3 shrink-0">Gain</span>
                 <input type="range" min="0" max="100" class="sp-slider flex-1"
-                       :aria-label="s.name + ' - ' + t('peer_local_gain')"
+                       :aria-label="s.name + ' - ' + t('peer_local_gain') + ' (' + t('peer_sender_vol_na') + ')'"
                        :style="`--pct:${s.trim_pct}%`"
                        :value="s.trim_pct" @input="setSenderTrim(s.sender_id, $event.target.value)">
                 <span class="text-xs font-mono tabular-nums text-fg2 w-10 text-right shrink-0" x-text="s.trim_pct + '%'"></span>
               </div>
-              <div class="text-xs text-fg3" x-text="t('peer_sender_vol_na')"></div>
             </div>
           </template>
         </div>
