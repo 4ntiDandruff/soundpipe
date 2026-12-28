@@ -83,7 +83,12 @@ window.SOUNDPIPE_I18N = {
     rx_pin_label: "Pairing PIN",
     rx_start_first: "Start Receiver first to show pairing PIN/QR.",
     rx_local_gain: "Receiver input gain",
-    rx_sender_vol_na: "Sender volume not sent" 
+    rx_sender_vol_na: "Sender volume not sent",
+    ota_check: "Check for Updates",
+    ota_checking: "Checking...",
+    ota_up_to_date: "Up to date",
+    ota_install: "Install Update",
+    ota_downloading: "Downloading..." 
   },
   id: {
     app_name: "SoundPipe",
@@ -169,6 +174,11 @@ window.SOUNDPIPE_I18N = {
     rx_pin_label: "PIN Pairing",
     rx_start_first: "Nyalakan Receiver dulu untuk menampilkan PIN/QR.",
     rx_local_gain: "Gain input lokal penerima",
-    rx_sender_vol_na: "Volume pengirim tidak dikirim" 
+    rx_sender_vol_na: "Volume pengirim tidak dikirim",
+    ota_check: "Cek Pembaruan",
+    ota_checking: "Memeriksa...",
+    ota_up_to_date: "Sudah versi terbaru",
+    ota_install: "Pasang Pembaruan",
+    ota_downloading: "Mengunduh..." 
   }
 };

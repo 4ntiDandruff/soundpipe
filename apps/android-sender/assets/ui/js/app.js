@@ -97,6 +97,12 @@ window.soundpipeApp = function soundpipeApp() {
     rxPairPin: "",
     rxPairUri: "",
     rxPairQrSvg: "",
+    otaBusy: false,
+    otaInstalling: false,
+    otaStatus: "",
+    otaLatest: "",
+    otaApkUrl: "",
+    otaSha256: "",
     rxTelemetry: { running: false, control_port: 47100, media_port: 47101, output_rms_l: -120, output_rms_r: -120, output_peak_l: -120, output_peak_r: -120, limiter_gr_db: 0, total_clipped: 0, sender_count: 0, senders: [] },
     theme: "dark",
     lang: "en",
@@ -173,6 +179,31 @@ window.soundpipeApp = function soundpipeApp() {
           if (typeof t.server_muted === "boolean" && Date.now() - this.lastMuteTouchMs > 450) {
             this.outputMuted = t.server_muted;
           }
+        } catch (_) {}
+      };
+      window.__soundpipeOnUpdateCheck = (raw) => {
+        this.otaBusy = false;
+        try {
+          const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (!res.ok) {
+            this.otaStatus = res.error || "Check failed";
+            this.otaApkUrl = "";
+          } else if (res.has_update && res.apk_url) {
+            this.otaLatest = res.latest || "";
+            this.otaApkUrl = res.apk_url;
+            this.otaSha256 = res.sha256 || "";
+            this.otaStatus = "v" + this.otaLatest;
+          } else {
+            this.otaApkUrl = "";
+            this.otaStatus = this.t("ota_up_to_date") + " (v" + (res.current || "") + ")";
+          }
+        } catch (_) { this.otaStatus = "Check failed"; }
+      };
+      window.__soundpipeOnUpdateInstall = (raw) => {
+        this.otaInstalling = false;
+        try {
+          const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (!res.ok) { this.showToast("bad", res.error || "Update failed"); }
         } catch (_) {}
       };
       window.__soundpipeOnPairResult = (raw) => {
@@ -635,6 +666,23 @@ window.soundpipeApp = function soundpipeApp() {
     requestBatteryExemption() {
       const b = bridge();
       if (b && b.openBatteryOptimization) b.openBatteryOptimization();
+    },
+
+
+    checkForUpdate() {
+      const b = bridge();
+      if (!b || !b.checkForUpdate) return;
+      this.otaBusy = true;
+      this.otaStatus = this.t("ota_checking");
+      b.checkForUpdate();
+    },
+
+    installUpdate() {
+      const b = bridge();
+      if (!b || !b.installUpdate || !this.otaApkUrl) return;
+      this.otaInstalling = true;
+      this.otaStatus = this.t("ota_downloading");
+      b.installUpdate(this.otaApkUrl, this.otaSha256 || "");
     },
 
     openDeveloperPage() {

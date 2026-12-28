@@ -582,6 +582,17 @@
         <p class="text-xs text-fg3 leading-relaxed pt-0.5" x-text="t('dev_bio')"></p>
       </div>
 
+      <div class="p-3 rounded-[16px] bg-elevate space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-fg2" x-text="otaStatus || 'GitHub Releases'"></span>
+          <button type="button" @click="otaApkUrl ? installUpdate() : checkForUpdate()"
+                  :disabled="otaBusy || otaInstalling"
+                  class="sp-btn min-h-11 px-4 rounded-[12px] text-xs font-semibold shrink-0"
+                  :class="otaApkUrl ? 'bg-ctaBg text-ctaInk' : 'bg-tile text-fg'"
+                  x-text="otaBusy ? t('ota_checking') : (otaInstalling ? t('ota_downloading') : (otaApkUrl ? (t('ota_install') + ' v' + otaLatest) : t('ota_check')))"></button>
+        </div>
+      </div>
+
       <button type="button" @click="openDeveloperPage()"
               class="sp-btn w-full min-h-12 px-5 rounded-full bg-ctaBg text-ctaInk text-[14px] font-semibold flex items-center justify-center gap-2">
         <span x-text="t('dev_visit_btn')"></span>

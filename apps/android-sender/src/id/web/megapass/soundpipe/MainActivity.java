@@ -924,6 +924,25 @@ public final class MainActivity extends Activity implements SoundPipeService.Cal
             return svc != null ? svc.latestReceiverTelemetryJson() : "{}";
         }
 
+
+        @JavascriptInterface
+        public void checkForUpdate() {
+            new Thread(() -> {
+                String json = UpdateChecker.checkLatestJson(host);
+                host.evalJs("window.__soundpipeOnUpdateCheck && window.__soundpipeOnUpdateCheck("
+                        + JSONObject.quote(json) + ");");
+            }, "sp-ota-check").start();
+        }
+
+        @JavascriptInterface
+        public void installUpdate(String apkUrl, String sha256) {
+            new Thread(() -> {
+                String json = UpdateChecker.downloadAndLaunchInstaller(host, apkUrl, sha256);
+                host.evalJs("window.__soundpipeOnUpdateInstall && window.__soundpipeOnUpdateInstall("
+                        + JSONObject.quote(json) + ");");
+            }, "sp-ota-install").start();
+        }
+
         @JavascriptInterface
         public void openDeveloperPage() {
             host.runOnUiThread(
