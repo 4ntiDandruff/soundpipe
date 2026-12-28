@@ -1,36 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build DEB lalu deploy ke hizam (lokal) dan michael (SSH alias).
-# Jalankan dari node hizam: ./packaging/scripts/deploy-nodes.sh
+# Deploy SoundPipe berdasarkan jenis perubahan kode:
+#   ./packaging/scripts/deploy-nodes.sh            -> desktop/daemon (hizam + michael)
+#   ./packaging/scripts/deploy-nodes.sh --android  -> build APK + pasang ke HP via ADB
+#   ./packaging/scripts/deploy-nodes.sh --all      -> desktop + Android
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REMOTE="${SOUNDPIPE_REMOTE:-michael}"
-export PATH="$HOME/.cargo/bin:$PATH"
+ANDROID_ADB_HOST="${ANDROID_ADB_HOST:-$REMOTE}"
+MODE="${1:-desktop}"
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 
-cd "$ROOT_DIR"
+usage() {
+  cat <<'EOF'
+Usage: deploy-nodes.sh [desktop|android|all]
+  desktop (default) : build DEB lalu deploy ke hizam dan michael
+  android           : build APK lalu install ke HP yang terhubung ADB
+  all               : desktop + android
 
-echo "[1/5] Build desktop DEB"
-(cd apps/desktop && cargo tauri build --bundles deb --ci)
+Env opsional:
+  SOUNDPIPE_REMOTE=michael      SSH alias untuk node michael
+  ANDROID_ADB_HOST=michael      host ADB (default: node michael; isi "local" untuk adb di hizam)
+EOF
+}
 
-DEB="$(ls -t "$ROOT_DIR"/target/release/bundle/deb/SoundPipe_*_amd64.deb 2>/dev/null | head -n1 || true)"
-if [[ -z "$DEB" || ! -f "$DEB" ]]; then
-  echo "ERROR: DEB artifact tidak ditemukan di target/release/bundle/deb" >&2
-  exit 1
-fi
-echo "  artifact: $DEB"
+case "$MODE" in
+  desktop|--desktop) DO_DESKTOP=1; DO_ANDROID=0 ;;
+  android|--android) DO_DESKTOP=0; DO_ANDROID=1 ;;
+  all|--all) DO_DESKTOP=1; DO_ANDROID=1 ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
 
-echo "[2/5] Pasang di hizam (lokal)"
-sudo -n env DEBIAN_FRONTEND=noninteractive dpkg -i "$DEB"
-
-REMOTE_DEB="/tmp/soundpipe-deploy-$$.deb"
+REMOTE_DEB=""
+REMOTE_APK=""
 cleanup() {
-  ssh -o BatchMode=yes "$REMOTE" "rm -f '$REMOTE_DEB'" >/dev/null 2>&1 || true
+  if [[ -n "$REMOTE_DEB" ]]; then
+    ssh -o BatchMode=yes "$REMOTE" "rm -f '$REMOTE_DEB'" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$REMOTE_APK" ]]; then
+    ssh -o BatchMode=yes "$ANDROID_ADB_HOST" "rm -f '$REMOTE_APK'" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
-
-echo "[3/5] Pasang di $REMOTE"
-scp -q -o BatchMode=yes "$DEB" "$REMOTE:$REMOTE_DEB"
-ssh -o BatchMode=yes "$REMOTE" "sudo -n env DEBIAN_FRONTEND=noninteractive dpkg -i '$REMOTE_DEB' && rm -f '$REMOTE_DEB'"
 
 node_restart_script() {
   cat <<'NODE'
@@ -81,23 +93,104 @@ echo "  daemon=$(systemctl --user is-active soundpiped.service) gui_pid=$gui_pid
 NODE
 }
 
-echo "[4/5] Restart daemon + GUI di hizam dan $REMOTE"
-node_restart_script | bash -s
-node_restart_script | ssh -o BatchMode=yes "$REMOTE" bash -s
+install_android_script() {
+  cat <<'ANDROID'
+set -euo pipefail
+apk="$1"
+devices="$(adb devices </dev/null | awk 'NR>1 && $2=="device" {print $1}')"
+if [[ -z "$devices" ]]; then
+  echo "ERROR: tidak ada HP ADB berstatus device di host ini" >&2
+  exit 1
+fi
 
-echo "[5/5] Verifikasi koneksi"
-H=""
-M=""
-for _ in $(seq 1 20); do
-  H="$(soundpipe-ctl status 2>/dev/null | head -n1 || true)"
-  M="$(ssh -o BatchMode=yes "$REMOTE" 'soundpipe-ctl status' 2>/dev/null | head -n1 || true)"
-  if [[ "$H" == *"connected=true"* && "$M" == *"connected=true"* ]]; then
-    break
-  fi
-  sleep 0.5
+mapfile -t dev_list <<< "$devices"
+seen=""
+installed=0
+for dev in "${dev_list[@]}"; do
+  [[ -n "$dev" ]] || continue
+  serial="$(adb -s "$dev" shell getprop ro.serialno </dev/null 2>/dev/null | tr -d '\r' || true)"
+  [[ -n "$serial" ]] || serial="$dev"
+  case " $seen " in
+    *" $serial "*) echo "  skip duplikat $dev ($serial)"; continue ;;
+  esac
+  seen="$seen $serial"
+  echo "  install $dev ($serial)"
+  out="$(adb -s "$dev" install -r "$apk" </dev/null 2>&1 || true)"
+  echo "$out" | tail -n 2
+  [[ "$out" == *Success* ]] || { echo "ERROR: install gagal di $dev" >&2; exit 1; }
+  vcode="$(adb -s "$dev" shell dumpsys package id.web.megapass.soundpipe </dev/null 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+  echo "  versionCode=${vcode:-?}"
+  installed=$((installed + 1))
 done
-echo "  hizam  : ${H:-TIDAK ADA RESPONS}"
-echo "  $REMOTE: ${M:-TIDAK ADA RESPONS}"
-[[ "$H" == *"connected=true"* && "$M" == *"connected=true"* ]] || { echo "ERROR: koneksi SoundPipe belum tersambung" >&2; exit 1; }
+((installed > 0)) || { echo "ERROR: tidak ada HP yang berhasil dipasang" >&2; exit 1; }
+echo "  terpasang di $installed HP fisik"
+ANDROID
+}
 
-echo "[+] Deploy selesai."
+deploy_desktop() {
+  echo "[desktop] Build desktop DEB"
+  (cd "$ROOT_DIR/apps/desktop" && cargo tauri build --bundles deb --ci)
+
+  local deb
+  deb="$(ls -t "$ROOT_DIR"/target/release/bundle/deb/SoundPipe_*_amd64.deb 2>/dev/null | head -n1 || true)"
+  if [[ -z "$deb" || ! -f "$deb" ]]; then
+    echo "ERROR: DEB artifact tidak ditemukan di target/release/bundle/deb" >&2
+    exit 1
+  fi
+  echo "  artifact: $deb"
+
+  echo "[desktop] Pasang di hizam (lokal)"
+  sudo -n env DEBIAN_FRONTEND=noninteractive dpkg -i "$deb"
+
+  REMOTE_DEB="/tmp/soundpipe-deploy-$$.deb"
+  echo "[desktop] Pasang di $REMOTE"
+  scp -q -o BatchMode=yes "$deb" "$REMOTE:$REMOTE_DEB"
+  ssh -o BatchMode=yes "$REMOTE" "sudo -n env DEBIAN_FRONTEND=noninteractive dpkg -i '$REMOTE_DEB' && rm -f '$REMOTE_DEB'"
+  REMOTE_DEB=""
+
+  echo "[desktop] Restart daemon + GUI di hizam dan $REMOTE"
+  node_restart_script | bash -s
+  node_restart_script | ssh -o BatchMode=yes "$REMOTE" bash -s
+
+  echo "[desktop] Verifikasi koneksi"
+  local H=""
+  local M=""
+  for _ in $(seq 1 20); do
+    H="$(soundpipe-ctl status 2>/dev/null | head -n1 || true)"
+    M="$(ssh -o BatchMode=yes "$REMOTE" 'soundpipe-ctl status' 2>/dev/null | head -n1 || true)"
+    if [[ "$H" == *"connected=true"* && "$M" == *"connected=true"* ]]; then
+      break
+    fi
+    sleep 0.5
+  done
+  echo "  hizam  : ${H:-TIDAK ADA RESPONS}"
+  echo "  $REMOTE: ${M:-TIDAK ADA RESPONS}"
+  [[ "$H" == *"connected=true"* && "$M" == *"connected=true"* ]] || { echo "ERROR: koneksi SoundPipe belum tersambung" >&2; exit 1; }
+}
+
+deploy_android() {
+  echo "[android] Build APK"
+  "$ROOT_DIR/apps/android-sender/build-apk.sh"
+  local apk="$ROOT_DIR/target/dist/soundpipe-sender-android-arm64.apk"
+  [[ -f "$apk" ]] || { echo "ERROR: APK tidak ditemukan: $apk" >&2; exit 1; }
+  echo "  artifact: $apk"
+
+  echo "[android] Pasang ke HP via ADB host: $ANDROID_ADB_HOST"
+  if [[ "$ANDROID_ADB_HOST" == "local" || "$ANDROID_ADB_HOST" == "hizam" ]]; then
+    install_android_script | bash -s -- "$apk"
+  else
+    REMOTE_APK="/tmp/soundpipe-deploy-$$.apk"
+    scp -q -o BatchMode=yes "$apk" "$ANDROID_ADB_HOST:$REMOTE_APK"
+    install_android_script | ssh -o BatchMode=yes "$ANDROID_ADB_HOST" bash -s -- "$REMOTE_APK"
+    ssh -o BatchMode=yes "$ANDROID_ADB_HOST" "rm -f '$REMOTE_APK'"
+    REMOTE_APK=""
+  fi
+}
+
+if ((DO_DESKTOP)); then
+  deploy_desktop
+fi
+if ((DO_ANDROID)); then
+  deploy_android
+fi
+echo "[+] Deploy selesai ($MODE)."

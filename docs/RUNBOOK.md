@@ -26,7 +26,13 @@ systemctl --user restart soundpiped.service
 # Build ulang & deploy desktop/daemon ke hizam dan michael (dijalankan dari hizam)
 ./packaging/scripts/deploy-nodes.sh
 
-# Build ulang & pasang APK Android Sender via ADB
+# Build APK Android + pasang ke HP via ADB (host ADB default: michael)
+./packaging/scripts/deploy-nodes.sh --android
+
+# Deploy desktop + Android sekaligus
+./packaging/scripts/deploy-nodes.sh --all
+
+# Build ulang & pasang APK Android Sender via ADB manual
 ./apps/android-sender/build-apk.sh
 adb -s <PHONE_IP>:5555 install -r target/dist/soundpipe-sender-android-arm64.apk
 
