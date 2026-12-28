@@ -31,6 +31,8 @@ public final class DiscoveryManager {
 
     private WifiManager.MulticastLock multicastLock;
     private NsdManager.DiscoveryListener discoveryListener;
+    private NsdManager.RegistrationListener registrationListener;
+    private boolean advertising = false;
     private boolean running = false;
 
     public DiscoveryManager(Context context, Listener listener) {
@@ -85,6 +87,48 @@ public final class DiscoveryManager {
             }
         }
         multicastLock = null;
+    }
+
+
+    public synchronized void advertiseReceiver(String deviceName, int controlPort, int mediaPort) {
+        if (nsdManager == null) return;
+        stopAdvertising();
+        NsdServiceInfo info = new NsdServiceInfo();
+        String safeName = (deviceName == null || deviceName.trim().isEmpty())
+                ? "SoundPipe-Android"
+                : deviceName.trim();
+        info.setServiceName(safeName);
+        info.setServiceType(SERVICE_TYPE);
+        info.setPort(controlPort);
+        try {
+            info.setAttribute("ver", "1");
+            info.setAttribute("media_port", String.valueOf(mediaPort));
+            info.setAttribute("role", "receiver");
+        } catch (Exception ignored) {
+        }
+        registrationListener = new ServiceRegistrationListener(this, controlPort);
+        try {
+            nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, registrationListener);
+        } catch (Exception e) {
+            Log.w(TAG, "registerService warning", e);
+            advertising = false;
+        }
+    }
+
+    public synchronized void stopAdvertising() {
+        if (nsdManager != null && registrationListener != null) {
+            try {
+                nsdManager.unregisterService(registrationListener);
+            } catch (Exception e) {
+                Log.w(TAG, "unregisterService warning", e);
+            }
+        }
+        registrationListener = null;
+        advertising = false;
+    }
+
+    public boolean isAdvertising() {
+        return advertising;
     }
 
     public void restart() {
@@ -216,6 +260,36 @@ public final class DiscoveryManager {
         @Override
         public void onServiceResolved(NsdServiceInfo resolved) {
             owner.onResolved(resolved);
+        }
+    }
+
+    private static final class ServiceRegistrationListener implements NsdManager.RegistrationListener {
+        private final DiscoveryManager owner;
+        private final int controlPort;
+
+        ServiceRegistrationListener(DiscoveryManager owner, int controlPort) {
+            this.owner = owner;
+            this.controlPort = controlPort;
+        }
+
+        @Override
+        public void onRegistrationFailed(NsdServiceInfo serviceInfo, int errorCode) {
+            Log.w(TAG, "NSD advertise failed: " + errorCode);
+            owner.advertising = false;
+        }
+
+        @Override
+        public void onUnregistrationFailed(NsdServiceInfo serviceInfo, int errorCode) {}
+
+        @Override
+        public void onServiceRegistered(NsdServiceInfo serviceInfo) {
+            owner.advertising = true;
+            Log.i(TAG, "Advertising receiver: " + serviceInfo.getServiceName() + ":" + controlPort);
+        }
+
+        @Override
+        public void onServiceUnregistered(NsdServiceInfo serviceInfo) {
+            owner.advertising = false;
         }
     }
 }
