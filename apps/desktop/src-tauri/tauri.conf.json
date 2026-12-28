@@ -14,10 +14,11 @@
         "label": "main",
         "title": "SoundPipe",
         "width": 620,
-        "height": 700,
-        "minWidth": 500,
-        "minHeight": 580,
-        "resizable": true
+        "height": 800,
+        "minWidth": 620,
+        "minHeight": 800,
+        "resizable": false,
+        "maximizable": false
       }
     ],
     "security": {

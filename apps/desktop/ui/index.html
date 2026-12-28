@@ -65,7 +65,7 @@
          x-text="t('daemon_reconnecting')"></div>
     <template x-for="alert in visibleAlerts()" :key="alert.kind">
       <div class="pl-4 pr-2 py-1.5 rounded-full bg-warnBg text-warnInk flex items-center justify-between gap-2.5">
-        <span class="text-xs font-semibold truncate" x-text="alertTitle(alert)"></span>
+        <span class="text-xs font-semibold leading-snug break-words text-left" x-text="alertTitle(alert)"></span>
         <button type="button" @click="runGainGuardFix(alert)" :disabled="busy"
                 class="sp-btn min-h-11 px-3.5 rounded-full bg-ctaBg text-ctaInk text-xs font-semibold shrink-0 disabled:opacity-50"
                 x-text="alertActionLabel(alert)"></button>
@@ -74,7 +74,7 @@
   </div>
 
   <!-- Centered Hero Stage -->
-  <main class="flex-1 min-h-0 overflow-y-auto w-full max-w-xl mx-auto px-6 pb-4 pt-1 flex flex-col items-center justify-between gap-2">
+  <main class="flex-1 min-h-0 overflow-clip w-full max-w-xl mx-auto px-6 pb-4 pt-1 flex flex-col items-center justify-between gap-2">
 
     <!-- Dominant Role Switcher + Giant Identity Headline -->
     <section class="w-full flex flex-col items-center text-center space-y-2">
@@ -97,7 +97,7 @@
 
       <div :key="role" class="sp-hero-copy space-y-1">
         <h1 class="text-[28px] font-semibold tracking-tight leading-tight text-fg text-balance" x-text="heroTitle()"></h1>
-        <p class="text-[13px] text-fg2 truncate max-w-full" x-text="heroSubtitle()"></p>
+        <p class="text-[13px] text-fg2 max-w-full text-pretty leading-snug break-words" x-text="heroSubtitle()"></p>
       </div>
     </section>
 
@@ -162,7 +162,7 @@
                   class="sp-btn w-full min-h-12 px-4 py-2.5 rounded-[16px] bg-tile hover:bg-elevate flex items-center justify-between gap-3 text-left">
             <div class="min-w-0">
               <div class="text-xs text-fg3" x-text="t('target_receiver')"></div>
-              <div class="text-[14px] font-semibold text-fg truncate" x-text="selectedPeerLabel()"></div>
+              <div class="text-[14px] font-semibold text-fg leading-snug break-words" x-text="selectedPeerLabel()"></div>
             </div>
             <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'peer' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
               <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
@@ -182,8 +182,8 @@
                       class="sp-menu-item w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left"
                       :class="(activeOrSelectedPeer() && activeOrSelectedPeer().peer_id === peer.peer_id) ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
                 <div class="min-w-0">
-                  <div class="text-[13px] font-semibold truncate" x-text="peer.name"></div>
-                  <div class="text-xs font-mono opacity-75 truncate" x-text="peer.last_addr + ':' + peer.control_port"></div>
+                  <div class="text-[13px] font-semibold leading-snug break-words" x-text="peer.name"></div>
+                  <div class="text-xs font-mono opacity-75 break-all" x-text="peer.last_addr + ':' + peer.control_port"></div>
                 </div>
                 <svg x-show="activeOrSelectedPeer() && activeOrSelectedPeer().peer_id === peer.peer_id" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
                   <path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>
@@ -195,8 +195,8 @@
               <button type="button" role="option" @click="openPairDialog(srv.addr + ':' + srv.control_port)"
                       class="sp-menu-item w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left text-fg hover:bg-elevateHi">
                 <div class="min-w-0">
-                  <div class="text-[13px] font-medium truncate" x-text="srv.name"></div>
-                  <div class="text-xs font-mono text-fg3 truncate" x-text="t('sink_tag_lan') + ' · ' + srv.addr"></div>
+                  <div class="text-[13px] font-medium leading-snug break-words" x-text="srv.name"></div>
+                  <div class="text-xs font-mono text-fg3 break-all" x-text="t('sink_tag_lan') + ' · ' + srv.addr"></div>
                 </div>
                 <span class="text-xs font-semibold text-fg2 shrink-0" x-text="t('pair_btn')"></span>
               </button>
@@ -277,7 +277,7 @@
                   class="sp-btn w-full min-h-12 px-4 py-2.5 rounded-[16px] bg-tile hover:bg-elevate flex items-center justify-between gap-3 text-left">
             <div class="min-w-0">
               <div class="text-xs text-fg3" x-text="t('output_speaker')"></div>
-              <div class="text-[14px] font-semibold text-fg truncate" x-text="selectedSinkShortLabel()"></div>
+              <div class="text-[14px] font-semibold text-fg leading-snug break-words" x-text="selectedSinkShortLabel()"></div>
             </div>
             <svg class="sp-chevron w-4 h-4 fill-current text-fg3 shrink-0" :class="openDropdown === 'sink' ? 'rotate-180' : ''" viewBox="0 0 20 20" aria-hidden="true">
               <path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>
@@ -295,7 +295,7 @@
             <button type="button" role="option" @click="selectOutputSink(null)"
                     class="sp-menu-item w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left"
                     :class="!config.output_sink ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
-              <span class="text-[13px] font-semibold truncate" x-text="t('default_system_sink')"></span>
+              <span class="text-[13px] font-semibold break-words" x-text="t('default_system_sink')"></span>
               <svg x-show="!config.output_sink" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
                 <path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>
               </svg>
@@ -305,8 +305,8 @@
                       class="sp-menu-item w-full min-h-11 px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left"
                       :class="config.output_sink === sink.name ? 'bg-ctaBg text-ctaInk' : 'text-fg hover:bg-elevateHi'">
                 <div class="min-w-0">
-                  <div class="text-[13px] font-semibold truncate" x-text="sink.description"></div>
-                  <div x-show="sinkMetaTag(sink)" class="text-xs opacity-75 truncate" x-text="sinkMetaTag(sink)"></div>
+                  <div class="text-[13px] font-semibold leading-snug break-words" x-text="sink.description"></div>
+                  <div x-show="sinkMetaTag(sink)" class="text-xs opacity-75 break-words" x-text="sinkMetaTag(sink)"></div>
                 </div>
                 <svg x-show="config.output_sink === sink.name" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 20 20" aria-hidden="true">
                   <path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>
@@ -362,28 +362,27 @@
         </div>
 
         <!-- Compact Connected Senders Mixer (Only shown when senders are active) -->
-        <div x-show="telemetry.senders.length > 0" x-cloak class="space-y-2">
+        <div x-show="telemetry.senders.length > 0" x-cloak class="grid grid-cols-2 gap-2">
           <template x-for="s in telemetry.senders" :key="s.sender_id">
-            <div class="px-3.5 py-2 rounded-[16px] bg-tile space-y-1" :title="t('peer_sender_vol_na')">
-              <div class="flex items-center justify-between gap-2">
-                <div class="min-w-0 flex items-baseline gap-2">
-                  <span class="text-[13px] font-semibold text-fg truncate" x-text="s.name"></span>
-                  <span class="text-xs text-fg3 truncate"
-                        x-text="(s.mode === 'lan_pcm' ? 'LAN PCM' : 'Opus') + ' · ' + t('peer_local_gain')"></span>
+            <div class="px-2.5 py-1.5 rounded-[14px] bg-tile flex items-center gap-2 min-w-0" :title="t('peer_sender_vol_na')">
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-baseline justify-between gap-1.5 min-w-0">
+                  <span class="text-xs font-semibold text-fg leading-tight break-words min-w-0" x-text="s.name"></span>
+                  <span class="text-xs text-fg3 shrink-0" x-text="s.mode === 'lan_pcm' ? 'LAN PCM' : 'Opus'"></span>
                 </div>
-                <button type="button" @click="toggleSenderMute(s)"
-                        class="sp-btn min-h-9 px-3 rounded-[10px] text-xs font-semibold shrink-0"
-                        :class="s.muted ? 'bg-badBg text-badInk' : 'bg-elevate text-fg'"
-                        x-text="s.muted ? t('unmute') : t('mute')"></button>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs text-fg3 shrink-0">Gain</span>
+                  <input type="range" min="0" max="100" class="sp-slider flex-1 min-w-0"
+                         :aria-label="s.name + ' - ' + t('peer_local_gain') + ' (' + t('peer_sender_vol_na') + ')'"
+                         :style="`--pct:${s.trim_pct}%`"
+                         :value="s.trim_pct" @input="setSenderTrim(s.sender_id, $event.target.value)">
+                  <span class="text-xs font-mono tabular-nums text-fg2 w-9 text-right shrink-0" x-text="s.trim_pct + '%'"></span>
+                </div>
               </div>
-              <div class="flex items-center gap-2.5">
-                <span class="text-xs font-medium text-fg3 shrink-0">Gain</span>
-                <input type="range" min="0" max="100" class="sp-slider flex-1"
-                       :aria-label="s.name + ' - ' + t('peer_local_gain') + ' (' + t('peer_sender_vol_na') + ')'"
-                       :style="`--pct:${s.trim_pct}%`"
-                       :value="s.trim_pct" @input="setSenderTrim(s.sender_id, $event.target.value)">
-                <span class="text-xs font-mono tabular-nums text-fg2 w-10 text-right shrink-0" x-text="s.trim_pct + '%'"></span>
-              </div>
+              <button type="button" @click="toggleSenderMute(s)"
+                      class="sp-btn min-w-11 h-11 px-2.5 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0"
+                      :class="s.muted ? 'bg-badBg text-badInk' : 'bg-elevate text-fg'"
+                      x-text="s.muted ? t('unmute') : t('mute')"></button>
             </div>
           </template>
         </div>
@@ -473,7 +472,7 @@
           <button type="button" role="switch" :aria-checked="config.auto_set_default_sink"
                   @click="toggleAutoDefaultSink()"
                   class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
-            <span class="text-xs font-medium text-fg2 truncate" x-text="t('auto_default_sink')"></span>
+            <span class="text-xs font-medium text-fg2 leading-snug break-words text-left" x-text="t('auto_default_sink')"></span>
             <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
                   :class="config.auto_set_default_sink ? 'bg-ctaBg' : 'bg-elevateHi'">
               <span class="sp-switch-thumb w-4 h-4 rounded-full"
@@ -484,7 +483,7 @@
           <button type="button" role="switch" :aria-checked="config.lock_output_unity"
                   @click="toggleLockUnity()"
                   class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
-            <span class="text-xs font-medium text-fg2 truncate" x-text="t('lock_unity')"></span>
+            <span class="text-xs font-medium text-fg2 leading-snug break-words text-left" x-text="t('lock_unity')"></span>
             <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
                   :class="config.lock_output_unity ? 'bg-ctaBg' : 'bg-elevateHi'">
               <span class="sp-switch-thumb w-4 h-4 rounded-full"
@@ -495,7 +494,7 @@
           <button type="button" role="switch" :aria-checked="config.auto_ducking_enabled"
                   @click="toggleAutoDucking()"
                   class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
-            <span class="text-xs font-medium text-fg2 truncate" x-text="t('auto_ducking_mic')"></span>
+            <span class="text-xs font-medium text-fg2 leading-snug break-words text-left" x-text="t('auto_ducking_mic')"></span>
             <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
                   :class="config.auto_ducking_enabled ? 'bg-ctaBg' : 'bg-elevateHi'">
               <span class="sp-switch-thumb w-4 h-4 rounded-full"
@@ -506,7 +505,7 @@
           <button type="button" role="switch" :aria-checked="config.panic_mute_hotkey_enabled"
                   @click="togglePanicMuteHotkey()"
                   class="sp-btn w-full min-h-11 px-3 py-2 rounded-[12px] bg-elevate hover:bg-elevateHi flex items-center justify-between gap-2 text-left">
-            <span class="text-xs font-medium text-fg2 truncate" x-text="t('panic_mute_hotkey')"></span>
+            <span class="text-xs font-medium text-fg2 leading-snug break-words text-left" x-text="t('panic_mute_hotkey')"></span>
             <span class="relative inline-flex items-center w-10 h-6 rounded-full shrink-0 transition-colors"
                   :class="config.panic_mute_hotkey_enabled ? 'bg-ctaBg' : 'bg-elevateHi'">
               <span class="sp-switch-thumb w-4 h-4 rounded-full"
@@ -569,15 +568,15 @@
                   x-text="t('pair_btn')"></button>
         </div>
         <p x-show="peers.length === 0" class="text-[13px] text-fg3" x-text="t('no_paired')"></p>
-        <div class="space-y-1.5">
+        <div class="grid grid-cols-2 gap-1.5">
           <template x-for="peer in peers" :key="peer.peer_id">
-            <div class="px-3 py-2 rounded-[12px] bg-elevate flex items-center justify-between gap-3">
+            <div class="px-2.5 py-1.5 rounded-[12px] bg-elevate flex items-center justify-between gap-2 min-w-0">
               <div class="min-w-0">
-                <div class="text-[13px] font-semibold text-fg truncate" x-text="peer.name"></div>
-                <div class="text-xs font-mono tabular-nums text-fg3" x-text="peer.last_addr"></div>
+                <div class="text-xs font-semibold text-fg leading-tight break-words" x-text="peer.name"></div>
+                <div class="text-xs font-mono tabular-nums text-fg3 break-all" x-text="peer.last_addr + ':' + peer.control_port"></div>
               </div>
               <button type="button" @click="revokePeer(peer)"
-                      class="sp-btn min-h-11 px-3.5 rounded-[10px] bg-elevateHi text-fg2 text-xs font-medium hover:text-fg shrink-0"
+                      class="sp-btn min-h-11 px-2.5 rounded-[10px] bg-elevateHi text-fg2 text-xs font-medium hover:text-fg shrink-0"
                       x-text="t('revoke')"></button>
             </div>
           </template>
@@ -588,7 +587,7 @@
       <div class="px-3.5 py-2.5 rounded-[14px] bg-elevate flex items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="text-xs font-semibold uppercase tracking-widest text-fg3" x-text="t('about_developer')"></div>
-          <div class="text-[13px] font-semibold text-fg truncate" x-text="t('dev_name') + ' · Megapass'"></div>
+          <div class="text-[13px] font-semibold text-fg leading-snug break-words" x-text="t('dev_name') + ' · Megapass'"></div>
         </div>
         <button type="button" @click="openDeveloperPage()"
                 class="sp-btn min-h-11 px-3.5 rounded-[10px] bg-ctaBg text-ctaInk text-xs font-semibold hover:opacity-90 flex items-center gap-1.5 shrink-0">
@@ -613,7 +612,7 @@
           </svg>
           <div>
             <h2 class="text-[16px] font-semibold text-fg leading-tight" x-text="t('about_developer')"></h2>
-            <p class="text-xs font-mono text-fg3">SoundPipe 0.4.0 · MIT</p>
+            <p class="text-xs font-mono text-fg3">SoundPipe 0.5.0 · MIT</p>
           </div>
         </div>
         <button type="button" @click="closeAboutDialog()"

@@ -18,6 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Desktop GUI delegates daemon startup to `systemctl --user start soundpiped.service` when the systemd user unit is installed, preventing GUI-spawned duplicate daemons and systemd restart loops.
 - Receiver shutdown now awaits the UDP media task before rebinding, eliminating `Address already in use` when changing receiver output sink while running.
 - Linux sender moves existing active playback streams to `soundpipe_out` on start/connect so long-running browser and music apps enter the tunnel automatically.
+- Desktop window is now fixed at `620x800` (non-resizable/maximizable) with a compact 2-column sender mixer and paired-device grid, so Sender/Receiver views and dialogs fit without vertical scrolling or truncated labels.
 
 ## [0.4.0] - 2026-12-20
 
