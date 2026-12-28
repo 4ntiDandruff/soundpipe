@@ -10,6 +10,22 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::process::Command;
 use tokio::sync::{watch, Mutex};
 
+#[cfg(target_os = "linux")]
+fn systemd_user_unit_installed() -> bool {
+    if Path::new("/usr/lib/systemd/user/soundpiped.service").exists()
+        || Path::new("/etc/systemd/user/soundpiped.service").exists()
+        || Path::new("/usr/local/lib/systemd/user/soundpiped.service").exists()
+    {
+        return true;
+    }
+    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    config_dir
+        .map(|dir| dir.join("systemd/user/soundpiped.service").exists())
+        .unwrap_or(false)
+}
+
 pub async fn ensure_daemon_running(
     socket_path: &Path,
     spawn_cmd: &Path,
@@ -17,6 +33,41 @@ pub async fn ensure_daemon_running(
 ) -> Result<(), String> {
     if connect_local_ipc(socket_path).await.is_ok() {
         return Ok(());
+    }
+
+    let deadline = Instant::now() + timeout;
+
+    #[cfg(target_os = "linux")]
+    if spawn_cmd == Path::new("/usr/bin/soundpiped") && systemd_user_unit_installed() {
+        let systemctl_started = tokio::time::timeout(
+            timeout,
+            Command::new("systemctl")
+                .args(["--user", "start", "soundpiped.service"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status(),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .map(|status| status.success())
+        .unwrap_or(false);
+        if systemctl_started {
+            loop {
+                if connect_local_ipc(socket_path).await.is_ok() {
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "timeout waiting for soundpiped.service socket '{}' to become ready within {}ms",
+                        socket_path.display(),
+                        timeout.as_millis()
+                    ));
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
     }
 
     let mut cmd = Command::new(spawn_cmd);
@@ -36,7 +87,6 @@ pub async fn ensure_daemon_running(
         .spawn()
         .map_err(|e| format!("failed to spawn daemon '{}': {e}", spawn_cmd.display()))?;
 
-    let deadline = Instant::now() + timeout;
     loop {
         if connect_local_ipc(socket_path).await.is_ok() {
             return Ok(());

@@ -2,7 +2,9 @@ use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use soundpipe_proto::config::PeerRecord;
-use soundpipe_proto::control::{read_frame, write_frame, ControlMsg, PairingCredentials};
+use soundpipe_proto::control::{
+    read_frame, write_frame, ControlMsg, PairingCredentials, DEFAULT_CONTROL_PORT,
+};
 use soundpipe_proto::ipc::TransportMode;
 use soundpipe_proto::pairing::{
     compute_key_confirmation, generate_peer_id, generate_random_bytes, seal_pairing_payload,
@@ -149,7 +151,7 @@ pub(super) async fn handle_pair_server(
             device_name
         },
         last_addr: peer_ip.to_string(),
-        control_port: 0,
+        control_port: DEFAULT_CONTROL_PORT,
         peer_psk_hex,
         preferred_mode: TransportMode::LanPcm,
         trim_pct: 100,

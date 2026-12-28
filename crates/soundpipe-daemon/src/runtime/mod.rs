@@ -478,12 +478,18 @@ impl DaemonRuntime {
 }
 
 pub(super) fn resolve_host_port(raw: &str, default_port: u16) -> Option<SocketAddr> {
+    let with_default_port = |mut addr: SocketAddr| {
+        if addr.port() == 0 {
+            addr.set_port(default_port);
+        }
+        addr
+    };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
     if let Ok(addr) = trimmed.parse::<SocketAddr>() {
-        return Some(addr);
+        return Some(with_default_port(addr));
     }
     let with_port = if trimmed.starts_with('[') {
         if trimmed.contains("]:") {
@@ -499,7 +505,7 @@ pub(super) fn resolve_host_port(raw: &str, default_port: u16) -> Option<SocketAd
         format!("{trimmed}:{default_port}")
     };
     if let Ok(addr) = with_port.parse::<SocketAddr>() {
-        return Some(addr);
+        return Some(with_default_port(addr));
     }
     let addrs: Vec<SocketAddr> = with_port.to_socket_addrs().ok()?.collect();
     addrs
@@ -507,11 +513,23 @@ pub(super) fn resolve_host_port(raw: &str, default_port: u16) -> Option<SocketAd
         .copied()
         .find(SocketAddr::is_ipv4)
         .or_else(|| addrs.first().copied())
+        .map(with_default_port)
 }
 
 pub(super) fn err_resp(code: &str, message: &str) -> IpcResponse {
     IpcResponse::Error {
         code: code.to_string(),
         message: message.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_host_port;
+
+    #[test]
+    fn resolve_host_port_treats_zero_port_as_default() {
+        let addr = resolve_host_port("203.0.113.10:0", 47100).unwrap();
+        assert_eq!(addr.to_string(), "203.0.113.10:47100");
     }
 }
