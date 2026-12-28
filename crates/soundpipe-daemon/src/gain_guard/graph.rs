@@ -303,7 +303,9 @@ pub(super) fn is_easyeffects_node(node: &PwNode) -> bool {
 }
 
 pub fn run_pw_dump() -> Result<String, AudioError> {
-    let out = Command::new("pw-dump").output()?;
+    let out = Command::new("timeout")
+        .args(["--kill-after=1s", "2s", "pw-dump"])
+        .output()?;
     if !out.status.success() {
         return Err(AudioError::PipeWire(format!(
             "pw-dump exited with {}",

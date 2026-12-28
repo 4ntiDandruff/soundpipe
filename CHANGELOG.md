@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Peer `control_port=0` from pairing is treated as default `47100` in daemon `resolve_host_port` and Android `parse_host_port`; pairing server stores `DEFAULT_CONTROL_PORT`.
+- `run_pw_dump` now runs `pw-dump` under a 2-second timeout plus 1-second kill-after guard so a hung PipeWire registry cannot block IPC state reads, sender volume sync, or pile up ghost `pw-dump` children and duplicate sender slots.
 - Desktop GUI delegates daemon startup to `systemctl --user start soundpiped.service` when the systemd user unit is installed, preventing GUI-spawned duplicate daemons and systemd restart loops.
 - Receiver shutdown now awaits the UDP media task before rebinding, eliminating `Address already in use` when changing receiver output sink while running.
 - Linux sender moves existing active playback streams to `soundpipe_out` on start/connect so long-running browser and music apps enter the tunnel automatically.
