@@ -2,6 +2,9 @@
 
 Alat streaming audio lintas perangkat untuk menyalurkan suara desktop Linux, Windows 10/11, dan ponsel Android ke speaker atau Bluetooth di PC lain lewat LAN maupun Tailscale. Dibangun berbasis daemon Rust (`soundpiped` - PipeWire di Linux, WASAPI di Windows), CLI (`soundpipe-ctl`), GUI desktop Tauri v2 (`soundpipe`), dan APK Android Sender/Receiver tanpa Node.js maupun Gradle.
 
+- Halaman Tentang: [4ntidandruff.github.io/soundpipe](https://4ntidandruff.github.io/soundpipe/)
+- Dokumentasi pengguna: [4ntidandruff.github.io/soundpipe/docs.html](https://4ntidandruff.github.io/soundpipe/docs.html)
+
 ## Topologi
 
 ```text
@@ -41,6 +44,7 @@ soundpipe/
     desktop/                # Tauri v2 + UI borderless matte (Tailwind v4 + Alpine.js)
     android-sender/         # APK Android Zero-Gradle (Java FGS + Camera2 QR + WebView)
   packaging/                # Systemd, WirePlumber no-suspend, NSIS hooks, ikon, build script
+  site/                     # Halaman Tentang dan Dokumentasi statis (GitHub Pages)
   docs/                     # BRIEF, ADR (0001-0010), dan RUNBOOK operasional
 ```
 

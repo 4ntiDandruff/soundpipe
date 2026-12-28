@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [0.5.0] - 2026-12-28
 
 ### Added
+- **Public About & Documentation Pages**: Static `site/` with About page, user documentation, dark/light solid matte theme, deployed to GitHub Pages via `.github/workflows/pages.yml`.
 - **Android Receiver Mode (Wave B)**: Dual-role Sender/Receiver UI, low-latency AudioTrack receiver runner, NsdManager mDNS advertiser, offline QR pairing, and live meters.
 - **Android OTA Update Checker**: Zero-bloat GitHub Releases checker with SHA-256 verification and in-app APK installer.
 

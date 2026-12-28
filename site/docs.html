@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dokumentasi - SoundPipe</title>
+  <meta name="description" content="Panduan pemasangan, pairing, mode transpor, CLI, Android, dan troubleshooting SoundPipe v0.5.0.">
+  <meta property="og:title" content="Dokumentasi - SoundPipe">
+  <meta property="og:description" content="Panduan pemasangan, pairing, mode transpor, CLI, Android, dan troubleshooting SoundPipe v0.5.0.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("sp-theme")||"dark"}catch(e){}</script>
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#konten">Lewati ke isi</a>
+
+  <header class="site-head">
+    <div class="wrap head-row">
+      <a class="brand" href="index.html" aria-label="SoundPipe beranda">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+          <path d="M15.932 7.757a.75.75 0 0 1 1.061 0 6 6 0 0 1 0 8.486.75.75 0 0 1-1.06-1.061 4.5 4.5 0 0 0 0-6.364.75.75 0 0 1 0-1.06Z"/>
+        </svg>
+        SoundPipe
+      </a>
+
+      <div class="head-actions">
+        <nav class="nav" aria-label="Navigasi utama">
+          <a href="index.html">Tentang</a>
+          <a href="docs.html" aria-current="page">Dokumentasi</a>
+          <a href="https://github.com/4ntiDandruff/soundpipe" target="_blank" rel="noopener">GitHub</a>
+          <a class="nav-cta" href="https://github.com/4ntiDandruff/soundpipe/releases/tag/v0.5.0" target="_blank" rel="noopener">Unduh v0.5.0</a>
+        </nav>
+        <button class="theme-btn" type="button" data-theme-toggle aria-label="Ganti ke tema terang" title="Ganti ke tema terang">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M9.528 1.718a.75.75 0 0 1 .162.819A8.97 8.97 0 0 0 9 6a9 9 0 0 0 9 9 8.97 8.97 0 0 0 3.463-.69.75.75 0 0 1 .981.98 10.503 10.503 0 0 1-9.694 6.46c-5.799 0-10.5-4.7-10.5-10.5 0-4.368 2.667-8.112 6.46-9.694a.75.75 0 0 1 .818.162Z"/>
+          </svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2.25a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0V3a.75.75 0 0 1 .75-.75ZM12 18.75a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2a.75.75 0 0 1 .75-.75ZM4.25 11.25a.75.75 0 0 0 0 1.5h2a.75.75 0 0 0 0-1.5h-2ZM17.75 11.25a.75.75 0 0 0 0 1.5h2a.75.75 0 0 0 0-1.5h-2ZM5.636 4.575a.75.75 0 0 1 1.06 0l1.415 1.414a.75.75 0 0 1-1.061 1.061L5.636 5.636a.75.75 0 0 1 0-1.061ZM15.889 14.828a.75.75 0 0 1 1.06 0l1.415 1.414a.75.75 0 0 1-1.061 1.061l-1.414-1.414a.75.75 0 0 1 0-1.061ZM18.364 4.575a.75.75 0 0 1 0 1.06l-1.414 1.415a.75.75 0 0 1-1.061-1.061l1.414-1.414a.75.75 0 0 1 1.061 0ZM8.111 14.828a.75.75 0 0 1 0 1.061l-1.414 1.414a.75.75 0 0 1-1.061-1.061l1.414-1.414a.75.75 0 0 1 1.061 0ZM12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="konten">
+    <div class="wrap page-head">
+      <p class="eyebrow">SoundPipe v0.5.0</p>
+      <h1>Dokumentasi</h1>
+      <p>Panduan pasang, pairing, mode transpor, kontrol desktop dan Android, CLI, serta penanganan masalah umum.</p>
+    </div>
+
+    <div class="wrap docs-layout">
+      <nav class="toc" aria-label="Daftar isi">
+        <p class="toc-title">Isi halaman</p>
+        <ul>
+          <li><a href="#mulai">Mulai cepat</a></li>
+          <li><a href="#peran">Peran perangkat</a></li>
+          <li><a href="#pairing">Pairing</a></li>
+          <li><a href="#transpor">Mode transpor</a></li>
+          <li><a href="#desktop">Aplikasi desktop</a></li>
+          <li><a href="#android">Aplikasi Android</a></li>
+          <li><a href="#meter">Level meter</a></li>
+          <li><a href="#cli">Perintah CLI</a></li>
+          <li><a href="#masalah">Masalah umum</a></li>
+          <li><a href="#keamanan">Keamanan</a></li>
+          <li><a href="#build">Build dari sumber</a></li>
+        </ul>
+      </nav>
+
+      <div class="prose">
+        <section id="mulai">
+          <h2>Mulai cepat</h2>
+          <p>Pasang SoundPipe di perangkat pengirim dan penerima. Koneksi memakai LAN lokal atau Tailscale.</p>
+
+          <h3>Linux</h3>
+          <p>Butuh PipeWire dan systemd user session. Pasang paket .deb amd64:</p>
+<pre><code>sudo apt install ./SoundPipe_0.5.0_amd64.deb
+systemctl --user status soundpiped.service
+soundpipe-ctl status</code></pre>
+
+          <h3>Windows 10/11</h3>
+          <p>Jalankan installer <code>SoundPipe_0.5.0_x64-setup.exe</code> atau pakai arsip <code>soundpipe-headless-windows-x86_64.zip</code> untuk mode daemon dan CLI. Backend audio memakai WASAPI native.</p>
+
+          <h3>Android</h3>
+          <p>Pasang APK <code>soundpipe-sender-android-arm64.apk</code> (Android 10 ke atas, arm64-v8a). Izinkan notifikasi, mikrofon, dan rekam layar saat diminta. Aplikasi tidak meminta izin Accessibility.</p>
+        </section>
+
+        <section id="peran">
+          <h2>Peran perangkat</h2>
+          <p>Setiap perangkat memilih salah satu peran di tab atas aplikasi desktop atau Android.</p>
+          <ul>
+            <li><strong>Sender</strong> menangkap audio dari satu aplikasi atau seluruh output, lalu mengirim paket terenkripsi ke peer penerima.</li>
+            <li><strong>Receiver</strong> menerima beberapa sender sekaligus, mencampurnya lewat mixer internal, lalu memutar hasil ke sink atau speaker yang dipilih.</li>
+          </ul>
+          <p>Satu perangkat menjalankan satu peran aktif pada satu waktu. Peran bisa diganti dari UI atau <code>soundpipe-ctl mode &lt;sender|receiver&gt;</code>.</p>
+        </section>
+
+        <section id="pairing">
+          <h2>Pairing</h2>
+          <ol>
+            <li>Di perangkat penerima, buka tab <strong>Receiver</strong>, lalu tekan tombol mulai receiver.</li>
+            <li>Tekan <strong>Pairing PIN</strong>. Layar menampilkan PIN 6 digit dan QR offline.</li>
+            <li>Di perangkat pengirim, pilih penerima dari daftar peer atau ketik alamat <code>host:port</code>. Masukkan PIN 6 digit atau pindai QR.</li>
+            <li>Setelah cocok, kedua perangkat menyimpan PSK 256-bit dan koneksi berikutnya bisa tersambung otomatis.</li>
+          </ol>
+          <p>PIN hanya berlaku sekali dan punya batas waktu. Untuk mencabut akses perangkat, buka <strong>Settings</strong> lalu tekan <strong>Revoke</strong> pada peer yang dipilih.</p>
+        </section>
+
+        <section id="transpor">
+          <h2>Mode transpor</h2>
+          <p>Pilih mode di panel Sender sebelum memulai stream.</p>
+          <ul>
+            <li><code>LAN PCM</code>: frame 240 sample pada 48 kHz, sekitar 5 ms, audio stereo tak terkompresi. Paling cocok untuk Ethernet atau Wi-Fi dekat.</li>
+            <li><code>Tailscale Opus</code>: frame 10 ms dengan Opus, in-band FEC, dan packet loss concealment. Paling cocok untuk jarak jauh atau jaringan tidak stabil.</li>
+          </ul>
+          <p>Kontrol memakai TCP port <code>47100</code>; media memakai UDP port <code>47101</code>. Setiap paket media memakai ChaCha20-Poly1305. Penemuan peer lokal memakai mDNS <code>_soundpipe._tcp</code>.</p>
+        </section>
+
+        <section id="desktop">
+          <h2>Aplikasi desktop</h2>
+          <p>Jendela desktop berukuran tetap 620x800, punya tray icon, dan bisa mulai otomatis dalam keadaan minimized.</p>
+          <ul>
+            <li><strong>Sender</strong>: pilih receiver, mode transpor, volume output, lalu tekan tombol mulai. Tombol <strong>Test Sound</strong> mengirim chime uji.</li>
+            <li><strong>Receiver</strong>: pilih sink speaker atau Bluetooth, tekan mulai, lalu atur volume output. Daftar sender aktif menampilkan nama dan mode transpor.</li>
+            <li><strong>Volume</strong>: volume speaker penerima tersinkron dua arah dengan pengirim. Gain input setiap sender dikunci 100%.</li>
+            <li><strong>Panic Mute</strong>: hotkey <code>Ctrl+Alt+M</code> atau tombol mute output membisukan audio tanpa menghilangkan nilai volume sebelumnya.</li>
+            <li><strong>Settings</strong>: bahasa Indonesia atau Inggris, tema gelap atau terang, auto-ducking mikrofon, buffer LAN/WAN, bitrate Opus, dan daftar peer.</li>
+          </ul>
+          <p>Pengaturan dan peer disimpan di <code>~/.config/soundpipe/</code> pada Linux atau <code>%APPDATA%\soundpipe\</code> pada Windows.</p>
+        </section>
+
+        <section id="android">
+          <h2>Aplikasi Android</h2>
+          <p>APK memiliki dua peran dalam satu aplikasi. Izin yang diminta hanya yang dibutuhkan saat fitur dipakai.</p>
+          <ul>
+            <li><strong>Sender Media</strong>: merekam audio aplikasi lewat MediaProjection, lalu mematikan speaker HP sementara agar tidak terjadi gema.</li>
+            <li><strong>Sender Mikrofon</strong>: memakai AudioRecord dengan penanda <code>is_mic</code> agar penerima bisa menjalankan auto-ducking.</li>
+            <li><strong>Receiver</strong>: memutar audio dari sender ke speaker atau Bluetooth HP, atau mengarahkannya ke perangkat Android lain.</li>
+            <li><strong>Latar belakang</strong>: foreground service tetap mengalirkan audio saat layar terkunci. Matikan optimasi baterai untuk aplikasi SoundPipe bila koneksi terputus saat layar mati.</li>
+          </ul>
+          <p>Kontrol volume <code>-5%</code>, <code>+5%</code>, dan mute tersedia di notifikasi dan lockscreen. Menu <strong>About</strong> berisi pemeriksaan update OTA lewat GitHub Releases dengan verifikasi SHA-256.</p>
+        </section>
+
+        <section id="meter">
+          <h2>Level meter</h2>
+          <p>Meter L/R menampilkan sample peak per blok PCM dalam dBFS. Skala visual memetakan -60 dBFS sampai 0 dBFS ke 0 sampai 100%.</p>
+          <ul>
+            <li>Telemetry daemon dikirim sekitar 60 Hz (16 ms) hanya saat ada UI yang berlangganan.</li>
+            <li>Sender memproses meter setiap blok PCM: 5 ms untuk LAN PCM, 10 ms untuk Opus.</li>
+            <li>Receiver Android memakai peak output realtime; sender Android memakai telemetry loop 16 ms.</li>
+            <li>Meter ini bukan analisis frekuensi atau FFT. Untuk mengukur pitch atau spektrum, pakai alat audio terpisah.</li>
+          </ul>
+        </section>
+
+        <section id="cli">
+          <h2>Perintah CLI</h2>
+          <p>Semua perintah memakai socket IPC lokal. Tambahkan <code>--json</code> untuk keluaran yang bisa diproses skrip.</p>
+          <dl class="cmds">
+            <div><dt>soundpipe-ctl status</dt><dd>Peran aktif, status koneksi, volume, jumlah sender, dan alert.</dd></div>
+            <div><dt>soundpipe-ctl mode &lt;sender|receiver&gt;</dt><dd>Simpan peran default ketika tidak ada stream aktif.</dd></div>
+            <div><dt>soundpipe-ctl start-receiver [--sink NAME]</dt><dd>Mulai receiver, opsional dengan sink output tertentu.</dd></div>
+            <div><dt>soundpipe-ctl stop-receiver</dt><dd>Hentikan receiver dan lepas sink output.</dd></div>
+            <div><dt>soundpipe-ctl pair start</dt><dd>Buka sesi pairing dan tampilkan PIN serta QR.</dd></div>
+            <div><dt>soundpipe-ctl pair --pin PIN --addr HOST:PORT</dt><dd>Pair sebagai sender ke receiver pada alamat tertentu.</dd></div>
+            <div><dt>soundpipe-ctl connect &lt;peer-id&gt; [--mode lan-pcm|wan-opus] [--jitter MS]</dt><dd>Mulai stream ke peer yang sudah terdaftar.</dd></div>
+            <div><dt>soundpipe-ctl disconnect</dt><dd>Putus stream aktif.</dd></div>
+            <div><dt>soundpipe-ctl volume &lt;0..100&gt;</dt><dd>Atur volume output penerima; nilai di atas 0 melepas mute.</dd></div>
+            <div><dt>soundpipe-ctl mute-output &lt;on|off|toggle&gt;</dt><dd>Panic Mute dengan ramp anti-pop dan pemulihan volume.</dd></div>
+            <div><dt>soundpipe-ctl test-tone</dt><dd>Putar chime uji stereo untuk cek jalur audio.</dd></div>
+            <div><dt>soundpipe-ctl gain-guard [fix ...]</dt><dd>Cek atau perbaiki gangguan EasyEffects dan sink yang diam.</dd></div>
+            <div><dt>soundpipe-ctl peers | revoke &lt;peer-id&gt; | undo-revoke &lt;peer-id&gt;</dt><dd>Lihat dan kelola daftar perangkat terdaftar.</dd></div>
+            <div><dt>soundpipe-ctl sinks</dt><dd>Lihat daftar sink audio yang tersedia di receiver.</dd></div>
+            <div><dt>soundpipe-ctl bt-sbc-xq &lt;device-name&gt;</dt><dd>Setel profil Bluetooth ke SBC-XQ pada perangkat yang dipilih.</dd></div>
+          </dl>
+<pre><code>soundpipe-ctl status
+soundpipe-ctl test-tone
+soundpipe-ctl mute-output toggle
+journalctl --user -u soundpiped.service -n 50 --no-pager</code></pre>
+        </section>
+
+        <section id="masalah">
+          <h2>Masalah umum</h2>
+          <ul class="checklist">
+            <li><strong>Tidak ada suara di receiver</strong>Cek sink output di tab Receiver dan pastikan receiver dalam keadaan berjalan. Uji jalur dengan <code>soundpipe-ctl test-tone</code>.</li>
+            <li><strong>Volume kecil atau suara dobel</strong>Jalankan <code>soundpipe-ctl gain-guard</code>. Bila EasyEffects membajak sink, jalankan <code>soundpipe-ctl gain-guard fix bypass_easyeffects</code>.</li>
+            <li><strong>Koneksi gagal atau putus</strong>Pastikan TCP 47100 dan UDP 47101 terbuka di firewall kedua perangkat. Untuk jaringan jauh, aktifkan Tailscale di kedua node.</li>
+            <li><strong>Android berhenti saat layar mati</strong>Matikan optimasi baterai untuk SoundPipe di pengaturan Android, lalu nyalakan lagi foreground service.</li>
+            <li><strong>Bluetooth turun ke HFP</strong>Putus lalu sambungkan ulang headset, kemudian jalankan <code>soundpipe-ctl bt-sbc-xq &lt;device-name&gt;</code>.</li>
+            <li><strong>Dipaksa bungkam setelah panic mute</strong>Jalankan <code>soundpipe-ctl mute-output off</code> atau <code>soundpipe-ctl volume 50</code>.</li>
+          </ul>
+        </section>
+
+        <section id="keamanan">
+          <h2>Keamanan</h2>
+          <ul>
+            <li>Pairing memakai PIN sekali pakai dengan SPAKE2 Ed25519 atau QR offline. Tidak ada akun dan tidak ada server cloud.</li>
+            <li>Setiap paket media memakai ChaCha20-Poly1305 dengan PSK 256-bit yang tersimpan di <code>peers.json</code>.</li>
+            <li>Berkas <code>peers.json</code> dan cadangannya diberi izin <code>0600</code> di Linux. Jangan hapus berkas ini tanpa cadangan karena semua peer perlu pairing ulang.</li>
+            <li>Untuk akses lintas jaringan, gunakan Tailscale. Jangan membuka port UDP ke internet publik.</li>
+          </ul>
+        </section>
+
+        <section id="build">
+          <h2>Build dari sumber</h2>
+          <p>Repo memakai Rust workspace, Tauri v2 untuk desktop, dan skrip Android tanpa Gradle.</p>
+<pre><code>CARGO_INCREMENTAL=0 cargo test --workspace --exclude soundpipe-desktop
+CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets -- -D warnings
+python3 apps/desktop/ui/scripts/check_ui.py
+python3 apps/android-sender/assets/ui/scripts/check_ui.py
+bash apps/android-sender/build-apk.sh</code></pre>
+          <p>Dokumen kerja internal tersedia di <a href="https://github.com/4ntiDandruff/soundpipe/blob/main/docs/BRIEF.md" target="_blank" rel="noopener">docs/BRIEF.md</a>, <a href="https://github.com/4ntiDandruff/soundpipe/blob/main/docs/RUNBOOK.md" target="_blank" rel="noopener">docs/RUNBOOK.md</a>, dan folder <a href="https://github.com/4ntiDandruff/soundpipe/tree/main/docs/adr" target="_blank" rel="noopener">docs/adr</a>.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap foot-row">
+      <div class="foot-brand">
+        <a class="brand" href="index.html" aria-label="SoundPipe beranda">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318.664-2.66 1.905A9.76 9.76 0 0 0 1.5 12c0 .898.121 1.768.35 2.595.341 1.24 1.518 1.905 2.659 1.905h1.93l4.5 4.5c.945.945 2.561.276 2.561-1.06V4.06ZM18.584 5.106a.75.75 0 0 1 1.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 0 1-1.06-1.06 8.25 8.25 0 0 0 0-11.668.75.75 0 0 1 0-1.06Z"/>
+          </svg>
+          SoundPipe
+        </a>
+        <p>Streaming audio lintas perangkat lewat LAN dan Tailscale.</p>
+      </div>
+      <div class="foot-links" aria-label="Tautan footer">
+        <a href="index.html">Tentang</a>
+        <a href="https://github.com/4ntiDandruff/soundpipe" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/4ntiDandruff/soundpipe/releases" target="_blank" rel="noopener">Rilis</a>
+        <a href="https://github.com/4ntiDandruff/soundpipe/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/4ntiDandruff/soundpipe/blob/main/LICENSE" target="_blank" rel="noopener">Lisensi MIT</a>
+      </div>
+      <p class="foot-legal">Copyright (c) 2026 Hizam Nahari / Megapass Intra Solusindo.</p>
+    </div>
+  </footer>
+</body>
+</html>

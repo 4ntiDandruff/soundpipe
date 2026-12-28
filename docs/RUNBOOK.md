@@ -12,7 +12,7 @@
 - **Linux (`soundpiped`)**: `systemd --user` service `soundpiped.service`, IPC socket `$XDG_RUNTIME_DIR/soundpipe.sock`, TCP control `:47100`, UDP media `:47101`, konfigurasi `~/.config/soundpipe/config.toml` & `peers.json` (`0600`).
 - **Desktop GUI (`soundpipe`)**: Aplikasi Tauri v2 (autostart `--minimized` ke system tray, hotkey global Panic Mute `Ctrl+Alt+M`).
 - **Windows 10/11 (`soundpiped.exe`)**: IPC Named Pipe `\\.\pipe\soundpipe-<user>`, konfigurasi `%APPDATA%\soundpipe\`.
-- **Android Sender (`id.web.megapass.soundpipe`)**: APK Zero-Gradle `v0.4.0` (`versionCode=7`, `arm64-v8a`), tanpa `BIND_ACCESSIBILITY_SERVICE`.
+- **Android Sender/Receiver (`id.web.megapass.soundpipe`)**: APK Zero-Gradle `v0.5.0` (`versionCode=14`, `arm64-v8a`), tanpa `BIND_ACCESSIBILITY_SERVICE`.
 
 ---
 
@@ -27,8 +27,8 @@ systemctl --user restart soundpiped.service
 ./apps/android-sender/build-apk.sh
 adb -s <PHONE_IP>:5555 install -r target/dist/soundpipe-sender-android-arm64.apk
 
-# Rollback cepat ke rilis v0.4.0 jika build terbaru bermasalah
-git checkout v0.4.0
+# Rollback cepat ke rilis v0.5.0 jika build terbaru bermasalah
+git checkout v0.5.0
 CARGO_INCREMENTAL=0 cargo build --release -p soundpipe-daemon -p soundpipe-ctl
 systemctl --user restart soundpiped.service
 soundpipe-ctl status && soundpipe-ctl gain-guard && soundpipe-ctl test-tone
@@ -75,7 +75,7 @@ adb -s <PHONE_IP>:5555 shell dumpsys package id.web.megapass.soundpipe | grep -i
 - **Bluetooth turun ke profil HFP (`msbc`) setelah restart WirePlumber** -> Cek `pw-dump | grep -iE "api.bluez5.(profile|codec)"` -> Jalankan `bluetoothctl disconnect <BT_MAC> && sleep 2 && bluetoothctl connect <BT_MAC>`, lalu `soundpipe-ctl bt-sbc-xq <BLUEZ_CARD_NAME>`.
 - **Receiver di-restart saat Sender hening** -> Sender otomatis mendeteksi putusnya TCP via `wait_closed()` dan tersambung ulang dalam `<= 3 detik`; bila tetap putus, cek firewall TCP `47100` dan `journalctl --user -u soundpiped.service -n 30`.
 - **Audio Android Media berhenti saat layar mati** -> Buka Pengaturan di app Android -> ketuk **Disable Battery Limit**.
-- **Dialog Android Media hanya menawarkan 1 aplikasi** -> Pastikan APK `v0.4.0` (`versionCode=7`) terpasang, lalu pilih **Bagikan seluruh layar**.
+- **Dialog Android Media hanya menawarkan 1 aplikasi** -> Pastikan APK `v0.5.0` (`versionCode=14`) terpasang, lalu pilih **Bagikan seluruh layar**.
 - **Kamera QR Android gagal membaca kode** -> Pastikan izin kamera diberikan dan layar QR cukup terang; fallback manual tetap tersedia dengan mengetik alamat `host:port` dan PIN 6 digit.
 
 ---

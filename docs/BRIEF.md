@@ -1,6 +1,6 @@
 # SoundPipe - Brief Operasional Proyek
 
-Dokumen kerja ringkas berbasis kode aktual (`v0.4.0` + perbaikan label `31af073`), riwayat git, dan runtime mesin nyata.
+Dokumen kerja ringkas berbasis kode aktual (`v0.5.0`), riwayat git, dan runtime mesin nyata.
 
 ## Masalah Nyata & Pengguna
 
@@ -18,7 +18,6 @@ Dokumen kerja ringkas berbasis kode aktual (`v0.4.0` + perbaikan label `31af073`
 
 ## Bukan Lingkup (Out of Scope)
 
-- Peran Receiver pada aplikasi Android di branch `main`/`v0.4.0` (implementasi Gelombang B `v0.5.0` terpisah di branch `feat/wave-b-v0.5.0-android-receiver` dan belum di-merge).
 - Dukungan Windows 7 / 32-bit dan driver kernel audio virtual pihak ketiga (seperti VB-Cable).
 - Transmisi balik volume sink PipeWire/WASAPI pengirim ke UI penerima; gain input sender dikunci 100% (`trim_pct`).
 - Izin `BIND_ACCESSIBILITY_SERVICE` pada Android Sender (dihapus demi kompatibilitas aplikasi m-banking/e-wallet).
