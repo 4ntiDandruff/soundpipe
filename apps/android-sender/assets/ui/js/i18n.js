@@ -81,7 +81,9 @@ window.SOUNDPIPE_I18N = {
     rx_ducking: "Auto-duck on mic",
     rx_volume_label: "Phone Output",
     rx_pin_label: "Pairing PIN",
-    rx_start_first: "Start Receiver first to show pairing PIN/QR." 
+    rx_start_first: "Start Receiver first to show pairing PIN/QR.",
+    rx_local_gain: "Receiver input gain",
+    rx_sender_vol_na: "Sender volume not sent" 
   },
   id: {
     app_name: "SoundPipe",
@@ -165,6 +167,8 @@ window.SOUNDPIPE_I18N = {
     rx_ducking: "Auto-duck saat mic aktif",
     rx_volume_label: "Output HP",
     rx_pin_label: "PIN Pairing",
-    rx_start_first: "Nyalakan Receiver dulu untuk menampilkan PIN/QR." 
+    rx_start_first: "Nyalakan Receiver dulu untuk menampilkan PIN/QR.",
+    rx_local_gain: "Gain input lokal penerima",
+    rx_sender_vol_na: "Volume pengirim tidak dikirim" 
   }
 };
