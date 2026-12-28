@@ -1,5 +1,8 @@
 use std::process::Command;
 use std::sync::Once;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -101,14 +104,30 @@ impl<S: DefaultSinkSwitcher> Drop for DefaultSinkGuard<S> {
     }
 }
 
+pub(crate) type LocalVolumeChange = (Option<u8>, Option<bool>);
+
+pub(crate) fn pct_to_pw_cubic(pct: u8) -> f32 {
+    (f32::from(pct.min(100)) / 100.0).powi(3)
+}
+
+pub(crate) fn pw_cubic_to_pct(cubic: f32) -> u8 {
+    (cubic.clamp(0.0, 1.0).cbrt() * 100.0).round() as u8
+}
+
 struct SenderCallbackState {
     frame_samples: usize,
     pending: Vec<f32>,
     tx: mpsc::Sender<Vec<f32>>,
+    applied_vol: Rc<Cell<Option<u8>>>,
+    applied_mute: Rc<Cell<Option<bool>>>,
+    seeded: Rc<Cell<bool>>,
+    local_vol_tx: mpsc::Sender<(Option<u8>, Option<bool>)>,
 }
 
 pub struct PwSenderHandle {
     quit_tx: pw::channel::Sender<()>,
+    vol_cmd_tx: pw::channel::Sender<(u8, bool)>,
+    local_vol_rx: Mutex<Option<mpsc::Receiver<LocalVolumeChange>>>,
     thread: Option<JoinHandle<()>>,
     default_guard: Option<DefaultSinkGuard<WpctlSinkSwitcher>>,
 }
@@ -122,6 +141,8 @@ impl PwSenderHandle {
     ) -> Result<Self, AudioError> {
         ensure_pw_init();
         let (quit_tx, quit_rx) = pw::channel::channel::<()>();
+        let (vol_cmd_tx, vol_cmd_rx) = pw::channel::channel::<(u8, bool)>();
+        let (local_vol_tx, local_vol_rx) = mpsc::channel::<(Option<u8>, Option<bool>)>(16);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let desc = format!("SoundPipe ({server_name})");
         let chunk_frames = frame_samples.max(240);
@@ -154,13 +175,20 @@ impl PwSenderHandle {
                         "node.always-process" => "true",
                     };
 
-                    let stream = pw::stream::StreamBox::new(&core, SENDER_NODE_NAME, props)
-                        .map_err(|e| format!("StreamBox::new failed: {e}"))?;
+                    let stream = pw::stream::StreamRc::new(core.clone(), SENDER_NODE_NAME, props)
+                        .map_err(|e| format!("StreamRc::new failed: {e}"))?;
+                    let applied_vol = Rc::new(Cell::new(None));
+                    let applied_mute = Rc::new(Cell::new(None));
+                    let seeded = Rc::new(Cell::new(false));
 
                     let cb_state = SenderCallbackState {
                         frame_samples: chunk_frames,
                         pending: Vec::with_capacity(chunk_frames * 4),
                         tx: frame_tx,
+                        applied_vol: applied_vol.clone(),
+                        applied_mute: applied_mute.clone(),
+                        seeded: seeded.clone(),
+                        local_vol_tx,
                     };
 
                     let _listener = stream
@@ -194,6 +222,31 @@ impl PwSenderHandle {
                                 }
                             }
                         })
+                        .control_info(|_stream, st, id, control| {
+                            if !st.seeded.get() || control.is_null() {
+                                return;
+                            }
+                            let (n_values, values_ptr) = unsafe {
+                                ((*control).n_values, (*control).values)
+                            };
+                            if n_values == 0 || values_ptr.is_null() {
+                                return;
+                            }
+                            let val = unsafe { *values_ptr };
+                            if id == spa::sys::SPA_PROP_channelVolumes {
+                                let pct = pw_cubic_to_pct(val);
+                                if st.applied_vol.get() != Some(pct) {
+                                    st.applied_vol.set(Some(pct));
+                                    let _ = st.local_vol_tx.try_send((Some(pct), None));
+                                }
+                            } else if id == spa::sys::SPA_PROP_mute {
+                                let muted = val >= 0.5;
+                                if st.applied_mute.get() != Some(muted) {
+                                    st.applied_mute.set(Some(muted));
+                                    let _ = st.local_vol_tx.try_send((None, Some(muted)));
+                                }
+                            }
+                        })
                         .register()
                         .map_err(|e| format!("listener register failed: {e}"))?;
 
@@ -214,6 +267,22 @@ impl PwSenderHandle {
                     let ml_clone = mainloop.clone();
                     let _attached = quit_rx.attach(mainloop.loop_(), move |_| {
                         ml_clone.quit();
+                    });
+                    let stream_vol = stream.clone();
+                    let _vol_attached = vol_cmd_rx.attach(mainloop.loop_(), move |(vol_pct, muted)| {
+                        let clamped = vol_pct.min(100);
+                        applied_vol.set(Some(clamped));
+                        applied_mute.set(Some(muted));
+                        seeded.set(true);
+                        let cubic = pct_to_pw_cubic(clamped);
+                        let _ = stream_vol.set_control(
+                            spa::sys::SPA_PROP_channelVolumes,
+                            &[cubic, cubic],
+                        );
+                        let _ = stream_vol.set_control(
+                            spa::sys::SPA_PROP_mute,
+                            &[if muted { 1.0 } else { 0.0 }],
+                        );
                     });
 
                     let _ = ready_tx.send(Ok(()));
@@ -250,9 +319,23 @@ impl PwSenderHandle {
 
         Ok(Self {
             quit_tx,
+            vol_cmd_tx,
+            local_vol_rx: Mutex::new(Some(local_vol_rx)),
             thread: Some(thread),
             default_guard,
         })
+    }
+
+    pub fn vol_cmd_sender(&self) -> pw::channel::Sender<(u8, bool)> {
+        self.vol_cmd_tx.clone()
+    }
+
+    pub fn set_output_state(&self, volume_pct: u8, muted: bool) {
+        let _ = self.vol_cmd_tx.send((volume_pct.min(100), muted));
+    }
+
+    pub fn take_local_volume_rx(&self) -> Option<mpsc::Receiver<LocalVolumeChange>> {
+        self.local_vol_rx.lock().ok().and_then(|mut g| g.take())
     }
 
     pub fn stop(mut self) {
@@ -297,4 +380,20 @@ pub(crate) fn build_f32_stereo_format_pod() -> Vec<u8> {
     .expect("SPA format pod serialization must succeed")
     .0
     .into_inner()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pw_cubic_volume_roundtrip() {
+        for pct in [0u8, 10, 25, 50, 65, 75, 90, 100] {
+            let cubic = pct_to_pw_cubic(pct);
+            assert!((0.0..=1.0).contains(&cubic));
+            assert_eq!(pw_cubic_to_pct(cubic), pct);
+        }
+        assert_eq!(pct_to_pw_cubic(50), 0.125);
+        assert_eq!(pw_cubic_to_pct(0.125), 50);
+    }
 }
